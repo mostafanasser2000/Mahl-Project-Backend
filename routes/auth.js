@@ -64,8 +64,13 @@ router.post('/setup', async (req, res) => {
 });
 
 router.get('/check-setup', async (req, res) => {
-  const adminExists = await prisma.user.findFirst({ where: { role: 'admin' } });
-  res.json({ adminExists: !!adminExists });
+  try {
+    const adminExists = await prisma.user.findFirst({ where: { role: 'admin' } });
+    res.json({ adminExists: !!adminExists });
+  } catch (err) {
+    console.error('Error in /check-setup:', err);
+    res.status(500).json({ message: 'Database connection error', adminExists: false });
+  }
 });
 
 module.exports = router;
