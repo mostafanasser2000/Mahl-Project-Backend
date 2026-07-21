@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "build": "prisma generate",
+    "build": "prisma generate && prisma db push",
     "dev": "node --watch index.js",
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
