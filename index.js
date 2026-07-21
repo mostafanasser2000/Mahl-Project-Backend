@@ -24,9 +24,9 @@ const uploadsDir = path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 app.use('/uploads', express.static(uploadsDir));
 
-// API Health Check
-app.get('/', (req, res) => {
-  res.json({ status: 'ok', service: 'LedgerBook API' });
+// API Health Check Endpoints for Render monitoring
+app.get(['/', '/health', '/healthz', '/api/health'], (req, res) => {
+  res.status(200).json({ status: 'healthy', service: 'LedgerBook API', timestamp: new Date().toISOString() });
 });
 
 app.use('/api/auth', authRoutes);

@@ -34,3 +34,4 @@ Express.js REST API with Prisma ORM and Neon PostgreSQL database.
    - `DATABASE_URL`: Your Neon PostgreSQL Connection URL.
    - `JWT_SECRET`: Secret string for JWT signatures.
    - `PORT`: `10000` (or leave default for Render).
+6. Under **Health Check Path**, enter `/health` or `/api/health`.
