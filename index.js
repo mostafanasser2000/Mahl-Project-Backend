@@ -20,8 +20,15 @@ app.use(cors());
 app.use(express.json());
 
 // Serve uploaded product images
-const uploadsDir = path.join(__dirname, 'uploads');
-if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+const uploadsDir = process.env.VERCEL
+  ? path.join('/tmp', 'uploads')
+  : path.join(__dirname, 'uploads');
+
+try {
+  if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+} catch (err) {
+  console.warn('Could not create uploadsDir:', err.message);
+}
 app.use('/uploads', express.static(uploadsDir));
 
 // API Health Check Endpoints for Render monitoring

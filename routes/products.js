@@ -8,10 +8,17 @@ const { authMiddleware } = require('../middleware/auth');
 
 const router = express.Router();
 
-const UPLOADS_DIR = process.pkg
-  ? path.join(path.dirname(process.execPath), 'uploads')
-  : path.join(__dirname, '../uploads');
-if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+const UPLOADS_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'uploads')
+  : (process.pkg
+    ? path.join(path.dirname(process.execPath), 'uploads')
+    : path.join(__dirname, '../uploads'));
+
+try {
+  if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+} catch (err) {
+  console.warn('Could not create UPLOADS_DIR:', err.message);
+}
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, UPLOADS_DIR),
