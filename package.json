@@ -7,12 +7,17 @@
     "start": "node index.js",
     "build": "prisma generate && prisma db push",
     "dev": "node --watch index.js",
+    "dev:local": "DATABASE_URL=file:./prisma/data/ledger.db npx prisma generate --schema=prisma/schema.sqlite.prisma && DATABASE_URL=file:./prisma/data/ledger.db node --watch index.js",
     "db:push": "prisma db push",
+    "db:push:local": "DATABASE_URL=file:./prisma/data/ledger.db npx prisma db push --schema=prisma/schema.sqlite.prisma",
     "db:generate": "prisma generate",
+    "db:generate:local": "npx prisma generate --schema=prisma/schema.sqlite.prisma",
+    "db:studio:local": "DATABASE_URL=file:./prisma/data/ledger.db npx prisma studio --schema=prisma/schema.sqlite.prisma",
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:migrate:status": "prisma migrate status",
     "seed": "node seed.js",
+    "seed:local": "DATABASE_URL=file:./prisma/data/ledger.db node seed.js",
     "postinstall": "prisma generate && prisma db push"
   },
   "devDependencies": {

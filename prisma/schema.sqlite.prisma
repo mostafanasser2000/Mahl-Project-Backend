@@ -1,0 +1,234 @@
+generator client {
+  provider      = "prisma-client-js"
+  engineType    = "binary"
+  binaryTargets = ["native", "windows"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(uuid())
+  username      String   @unique
+  full_name     String?
+  password_hash String
+  role          String   @default("worker")
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now())
+
+  transactions CustomerTransaction[]
+  invoices     Invoice[]
+  expenses     Expense[]
+  orders       Order[]
+
+  @@map("users")
+}
+
+model Category {
+  id         String    @id @default(uuid())
+  name       String
+  created_at DateTime  @default(now())
+
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id                String   @id @default(uuid())
+  name              String
+  barcode           String?
+  buy_price         Float    @default(0)
+  sell_price_cash   Float    @default(0)
+  sell_price_credit Float    @default(0)
+  stock             Int      @default(0)
+  category_id       String?
+  is_active         Boolean  @default(true)
+  image_url         String?
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+
+  category       Category?            @relation(fields: [category_id], references: [id])
+  invoice_items  InvoiceItem[]
+  purchase_items PurchaseInvoiceItem[]
+  return_items   ReturnItem[]
+
+  @@index([name])
+  @@index([is_active])
+  @@map("products")
+}
+
+model Customer {
+  id                  String   @id @default(uuid())
+  name                String
+  phone               String?
+  total_debt          Float    @default(0)
+  monthly_installment Float    @default(0)
+  created_at          DateTime @default(now())
+  updated_at          DateTime @updatedAt
+
+  transactions CustomerTransaction[]
+  invoices     Invoice[]
+
+  @@index([name])
+  @@index([total_debt])
+  @@map("customers")
+}
+
+model CustomerTransaction {
+  id           String   @id @default(uuid())
+  customer_id  String
+  amount       Float
+  type         String
+  note         String?
+  reference_id String?
+  performed_by String?
+  created_at   DateTime @default(now())
+
+  customer Customer @relation(fields: [customer_id], references: [id])
+  user     User?    @relation(fields: [performed_by], references: [id])
+
+  @@index([customer_id])
+  @@index([type])
+  @@index([created_at])
+  @@map("customer_transactions")
+}
+
+model Invoice {
+  id            String   @id @default(uuid())
+  user_id       String
+  customer_id   String?
+  customer_name String?
+  is_credit     Boolean  @default(false)
+  down_payment  Float    @default(0)
+  payment_status String  @default("paid")
+  total_amount  Float    @default(0)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  user     User          @relation(fields: [user_id], references: [id])
+  customer Customer?     @relation(fields: [customer_id], references: [id])
+  items    InvoiceItem[]
+  returns  ReturnTransaction[]
+
+  @@index([created_at])
+  @@index([customer_id])
+  @@index([is_credit])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id         String  @id @default(uuid())
+  invoice_id String
+  product_id String?
+  quantity   Int     @default(1)
+  price      Float   @default(0)
+  cost       Float   @default(0)
+
+  invoice Invoice  @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [product_id], references: [id])
+
+  @@index([invoice_id])
+  @@map("invoice_items")
+}
+
+model Expense {
+  id          String   @id @default(uuid())
+  title       String
+  description String?
+  amount      Float    @default(0)
+  date        DateTime @default(now())
+  type        String   @default("other")
+  user_id     String
+  created_at  DateTime @default(now())
+
+  user             User             @relation(fields: [user_id], references: [id])
+  purchase_invoice PurchaseInvoice?
+
+  @@index([date])
+  @@index([type])
+  @@map("expenses")
+}
+
+model PurchaseInvoice {
+  id            String   @id @default(uuid())
+  expense_id    String   @unique
+  supplier_name String?
+  created_at    DateTime @default(now())
+
+  expense Expense              @relation(fields: [expense_id], references: [id], onDelete: Cascade)
+  items   PurchaseInvoiceItem[]
+
+  @@map("purchase_invoices")
+}
+
+model PurchaseInvoiceItem {
+  id                  String  @id @default(uuid())
+  purchase_invoice_id String
+  product_id          String?
+  product_name        String
+  quantity            Int     @default(1)
+  unit_price          Float   @default(0)
+
+  purchase_invoice PurchaseInvoice @relation(fields: [purchase_invoice_id], references: [id], onDelete: Cascade)
+  product          Product?        @relation(fields: [product_id], references: [id])
+
+  @@map("purchase_invoice_items")
+}
+
+model Order {
+  id            String   @id @default(uuid())
+  customer_name String
+  request       String
+  status        String   @default("pending")
+  notes         String?
+  user_id       String
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [id])
+
+  @@index([status])
+  @@index([created_at])
+  @@map("orders")
+}
+
+model InstallmentPlanConfig {
+  id         String   @id @default(uuid())
+  name       String
+  months     Int
+  min_amount Float
+  max_amount Float
+  created_at DateTime @default(now())
+
+  @@map("installment_plan_configs")
+}
+
+model ReturnTransaction {
+  id            String       @id @default(uuid())
+  invoice_id    String
+  returned_by   String // User ID
+  total_refund  Float
+  created_at    DateTime     @default(now())
+
+  invoice       Invoice      @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
+  items         ReturnItem[]
+
+  @@map("return_transactions")
+}
+
+model ReturnItem {
+  id                    String            @id @default(uuid())
+  return_transaction_id String
+  product_id            String?
+  product_name          String
+  quantity              Int
+  price                 Float
+
+  return_transaction    ReturnTransaction @relation(fields: [return_transaction_id], references: [id], onDelete: Cascade)
+  product               Product?          @relation(fields: [product_id], references: [id])
+
+  @@map("return_items")
+}
