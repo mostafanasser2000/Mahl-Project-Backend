@@ -5,3 +5,7 @@ uploads/*
 data
 dist
 *.log
+backups/
+.vercel
+
+migrate-production-data.js

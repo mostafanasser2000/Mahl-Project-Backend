@@ -54,6 +54,8 @@ router.post('/', authMiddleware, adminMiddleware, async (req, res) => {
 });
 
 router.put('/:id', authMiddleware, adminMiddleware, async (req, res) => {
+  const userId = parseInt(req.params.id, 10);
+  if (isNaN(userId)) return res.status(400).json({ message: 'Invalid user ID' });
   const { fullName, password, is_active } = req.body;
 
   const data = {};
@@ -70,6 +72,7 @@ router.put('/:id', authMiddleware, adminMiddleware, async (req, res) => {
   try {
     const user = await prisma.user.update({
       where: { id: req.params.id },
+      where: { id: userId },
       data,
     });
     res.json({

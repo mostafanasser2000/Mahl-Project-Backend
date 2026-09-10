@@ -1,5 +1,4 @@
 const express = require('express');
-const { v4: uuidv4 } = require('uuid');
 const prisma = require('../db');
 const { authMiddleware } = require('../middleware/auth');
 
@@ -41,13 +40,12 @@ router.post('/', authMiddleware, async (req, res) => {
 
   const expense = await prisma.expense.create({
     data: {
-      id: uuidv4(),
       title,
       description: description || null,
       amount,
       date: date ? new Date(date) : new Date(),
       type: type || 'other',
-      user_id: req.user.id,
+      user_id: parseInt(req.user.id, 10),
     },
   });
   res.json(expense);
@@ -58,24 +56,22 @@ router.post('/purchase', authMiddleware, async (req, res) => {
   if (!items || items.length === 0) return res.status(400).json({ message: 'Items required' });
 
   const totalAmount = items.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
+  const userId = parseInt(req.user.id, 10);
 
   const expense = await prisma.$transaction(async (tx) => {
     const created = await tx.expense.create({
       data: {
-        id: uuidv4(),
         title,
         description: description || null,
         amount: totalAmount,
         type: 'purchase',
-        user_id: req.user.id,
+        user_id: userId,
         purchase_invoice: {
           create: {
-            id: uuidv4(),
             supplier_name: supplier_name || null,
             items: {
               create: items.map((item) => ({
-                id: uuidv4(),
-                product_id: item.product_id || null,
+                product_id: item.product_id ? parseInt(item.product_id, 10) : null,
                 product_name: item.product_name,
                 quantity: item.quantity,
                 unit_price: item.unit_price,
@@ -89,10 +85,13 @@ router.post('/purchase', authMiddleware, async (req, res) => {
     // Update product stock and buy_price for linked products
     for (const item of items) {
       if (item.product_id) {
-        await tx.product.update({
-          where: { id: item.product_id },
-          data: { stock: { increment: item.quantity }, buy_price: item.unit_price },
-        });
+        const pId = parseInt(item.product_id, 10);
+        if (!isNaN(pId)) {
+          await tx.product.update({
+            where: { id: pId },
+            data: { stock: { increment: item.quantity }, buy_price: item.unit_price },
+          });
+        }
       }
     }
 
@@ -103,10 +102,12 @@ router.post('/purchase', authMiddleware, async (req, res) => {
 });
 
 router.put('/:id', authMiddleware, async (req, res) => {
+  const expenseId = parseInt(req.params.id, 10);
+  if (isNaN(expenseId)) return res.status(400).json({ message: 'Invalid expense ID' });
   const { title, description, amount, date } = req.body;
   try {
     const updated = await prisma.expense.update({
-      where: { id: req.params.id },
+      where: { id: expenseId },
       data: {
         ...(title !== undefined ? { title } : {}),
         ...(description !== undefined ? { description: description || null } : {}),
@@ -123,8 +124,15 @@ router.put('/:id', authMiddleware, async (req, res) => {
 });
 
 router.delete('/:id', authMiddleware, async (req, res) => {
-  await prisma.expense.delete({ where: { id: req.params.id } });
-  res.json({ success: true });
+  const expenseId = parseInt(req.params.id, 10);
+  if (isNaN(expenseId)) return res.status(400).json({ message: 'Invalid expense ID' });
+  try {
+    await prisma.expense.delete({ where: { id: expenseId } });
+    res.json({ success: true });
+  } catch (err) {
+    if (err.code === 'P2025') return res.status(404).json({ message: 'Expense not found' });
+    throw err;
+  }
 });
 
 module.exports = router;

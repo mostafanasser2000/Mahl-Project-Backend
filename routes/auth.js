@@ -1,75 +1,105 @@
-const express = require('express');
-const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
-const { v4: uuidv4 } = require('uuid');
-const prisma = require('../db');
-const { authMiddleware, JWT_SECRET } = require('../middleware/auth');
+const express = require("express");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const prisma = require("../db");
+const { authMiddleware, JWT_SECRET } = require("../middleware/auth");
 
 const router = express.Router();
 
-router.post('/login', async (req, res) => {
+router.post("/login", async (req, res) => {
   const { username, password } = req.body;
   if (!username || !password)
-    return res.status(400).json({ message: 'Username and password required' });
+    return res.status(400).json({ message: "Username and password required" });
 
   try {
     const user = await prisma.user.findUnique({ where: { username } });
-    if (!user) return res.status(401).json({ message: 'اسم المستخدم أو كلمة المرور غير صحيحة' });
+    if (!user)
+      return res
+        .status(401)
+        .json({ message: "اسم المستخدم أو كلمة المرور غير صحيحة" });
 
     const valid = await bcrypt.compare(password, user.password_hash);
-    if (!valid) return res.status(401).json({ message: 'اسم المستخدم أو كلمة المرور غير صحيحة' });
+    if (!valid)
+      return res
+        .status(401)
+        .json({ message: "اسم المستخدم أو كلمة المرور غير صحيحة" });
 
     const token = jwt.sign(
       { id: user.id, username: user.username, role: user.role },
       JWT_SECRET,
-      { expiresIn: '30d' }
+      { expiresIn: "30d" },
     );
 
     res.json({
       token,
-      user: { id: user.id, username: user.username, fullName: user.full_name || user.username, role: user.role },
+      user: {
+        id: user.id,
+        username: user.username,
+        fullName: user.full_name || user.username,
+        role: user.role,
+      },
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: 'Server error' });
+    res.status(500).json({ message: "Server error" });
   }
 });
 
-router.get('/me', authMiddleware, async (req, res) => {
-  const user = await prisma.user.findUnique({ where: { id: req.user.id } });
-  if (!user) return res.status(404).json({ message: 'User not found' });
-  res.json({ id: user.id, username: user.username, fullName: user.full_name || user.username, role: user.role });
+router.get("/me", authMiddleware, async (req, res) => {
+  const user = await prisma.user.findUnique({
+    where: { id: parseInt(req.user.id, 10) },
+  });
+  if (!user) return res.status(404).json({ message: "User not found" });
+  res.json({
+    id: user.id,
+    username: user.username,
+    fullName: user.full_name || user.username,
+    role: user.role,
+  });
 });
 
-router.post('/setup', async (req, res) => {
+router.post("/setup", async (req, res) => {
   const { username, password, fullName } = req.body;
   if (!username || !password)
-    return res.status(400).json({ message: 'Username and password required' });
+    return res.status(400).json({ message: "Username and password required" });
 
   try {
-    const adminExists = await prisma.user.findFirst({ where: { role: 'admin' } });
-    if (adminExists) return res.status(400).json({ message: 'Admin already exists' });
+    const adminExists = await prisma.user.findFirst({
+      where: { role: "admin" },
+    });
+    if (adminExists)
+      return res.status(400).json({ message: "Admin already exists" });
 
     const passwordHash = await bcrypt.hash(password, 10);
     await prisma.user.create({
-      data: { id: uuidv4(), username: username.trim(), full_name: fullName?.trim() || username.trim(), password_hash: passwordHash, role: 'admin' },
+      data: {
+        username: username.trim(),
+        full_name: fullName?.trim() || username.trim(),
+        password_hash: passwordHash,
+        role: "admin",
+      },
     });
 
     res.json({ success: true });
   } catch (err) {
     console.error(err);
-    if (err.code === 'P2002') return res.status(400).json({ message: 'اسم المستخدم موجود بالفعل' });
-    res.status(500).json({ message: 'Server error' });
+    if (err.code === "P2002")
+      return res.status(400).json({ message: "اسم المستخدم موجود بالفعل" });
+    res.status(500).json({ message: "Server error" });
   }
 });
 
-router.get('/check-setup', async (req, res) => {
+router.get("/check-setup", async (req, res) => {
   try {
-    const adminExists = await prisma.user.findFirst({ where: { role: 'admin' } });
+    const adminExists = await prisma.user.findFirst({
+      where: { role: "admin" },
+    });
     res.json({ adminExists: !!adminExists });
   } catch (err) {
-    console.error('Error in /check-setup:', err);
-    res.status(500).json({ message: 'Database connection error', adminExists: false });
+    console.error("Error in /check-setup:", err);
+    res
+      .status(500)
+      .json({ message: "Database connection error", adminExists: false });
   }
 });
 

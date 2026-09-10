@@ -10,7 +10,7 @@ datasource db {
 }
 
 model User {
-  id            String   @id @default(uuid())
+  id            Int      @id @default(autoincrement())
   username      String   @unique
   full_name     String?
   password_hash String
@@ -27,9 +27,9 @@ model User {
 }
 
 model Category {
-  id         String    @id @default(uuid())
+  id         Int      @id @default(autoincrement())
   name       String
-  created_at DateTime  @default(now())
+  created_at DateTime @default(now())
 
   products Product[]
 
@@ -37,31 +37,33 @@ model Category {
 }
 
 model Product {
-  id                String   @id @default(uuid())
+  id                Int      @id @default(autoincrement())
+  sku               String?  @unique
   name              String
   barcode           String?
   buy_price         Float    @default(0)
   sell_price_cash   Float    @default(0)
   sell_price_credit Float    @default(0)
   stock             Int      @default(0)
-  category_id       String?
+  category_id       Int?
   is_active         Boolean  @default(true)
   image_url         String?
   created_at        DateTime @default(now())
   updated_at        DateTime @updatedAt
 
-  category       Category?            @relation(fields: [category_id], references: [id])
+  category       Category?             @relation(fields: [category_id], references: [id])
   invoice_items  InvoiceItem[]
   purchase_items PurchaseInvoiceItem[]
   return_items   ReturnItem[]
 
   @@index([name])
+  @@index([sku])
   @@index([is_active])
   @@map("products")
 }
 
 model Customer {
-  id                  String   @id @default(uuid())
+  id                  Int      @id @default(autoincrement())
   name                String
   phone               String?
   total_debt          Float    @default(0)
@@ -78,13 +80,13 @@ model Customer {
 }
 
 model CustomerTransaction {
-  id           String   @id @default(uuid())
-  customer_id  String
+  id           Int      @id @default(autoincrement())
+  customer_id  Int
   amount       Float
   type         String
   note         String?
   reference_id String?
-  performed_by String?
+  performed_by Int?
   created_at   DateTime @default(now())
 
   customer Customer @relation(fields: [customer_id], references: [id])
@@ -97,19 +99,19 @@ model CustomerTransaction {
 }
 
 model Invoice {
-  id            String   @id @default(uuid())
-  user_id       String
-  customer_id   String?
-  customer_name String?
-  is_credit     Boolean  @default(false)
-  down_payment  Float    @default(0)
-  payment_status String  @default("paid")
-  total_amount  Float    @default(0)
-  created_at    DateTime @default(now())
-  updated_at    DateTime @updatedAt
+  id             Int      @id @default(autoincrement())
+  user_id        Int
+  customer_id    Int?
+  customer_name  String?
+  is_credit      Boolean  @default(false)
+  down_payment   Float    @default(0)
+  payment_status String   @default("paid")
+  total_amount   Float    @default(0)
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
 
-  user     User          @relation(fields: [user_id], references: [id])
-  customer Customer?     @relation(fields: [customer_id], references: [id])
+  user     User                @relation(fields: [user_id], references: [id])
+  customer Customer?           @relation(fields: [customer_id], references: [id])
   items    InvoiceItem[]
   returns  ReturnTransaction[]
 
@@ -120,12 +122,12 @@ model Invoice {
 }
 
 model InvoiceItem {
-  id         String  @id @default(uuid())
-  invoice_id String
-  product_id String?
-  quantity   Int     @default(1)
-  price      Float   @default(0)
-  cost       Float   @default(0)
+  id         Int      @id @default(autoincrement())
+  invoice_id Int
+  product_id Int?
+  quantity   Int      @default(1)
+  price      Float    @default(0)
+  cost       Float    @default(0)
 
   invoice Invoice  @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
   product Product? @relation(fields: [product_id], references: [id])
@@ -135,13 +137,13 @@ model InvoiceItem {
 }
 
 model Expense {
-  id          String   @id @default(uuid())
+  id          Int      @id @default(autoincrement())
   title       String
   description String?
   amount      Float    @default(0)
   date        DateTime @default(now())
   type        String   @default("other")
-  user_id     String
+  user_id     Int
   created_at  DateTime @default(now())
 
   user             User             @relation(fields: [user_id], references: [id])
@@ -153,24 +155,24 @@ model Expense {
 }
 
 model PurchaseInvoice {
-  id            String   @id @default(uuid())
-  expense_id    String   @unique
+  id            Int      @id @default(autoincrement())
+  expense_id    Int      @unique
   supplier_name String?
   created_at    DateTime @default(now())
 
-  expense Expense              @relation(fields: [expense_id], references: [id], onDelete: Cascade)
+  expense Expense               @relation(fields: [expense_id], references: [id], onDelete: Cascade)
   items   PurchaseInvoiceItem[]
 
   @@map("purchase_invoices")
 }
 
 model PurchaseInvoiceItem {
-  id                  String  @id @default(uuid())
-  purchase_invoice_id String
-  product_id          String?
+  id                  Int      @id @default(autoincrement())
+  purchase_invoice_id Int
+  product_id          Int?
   product_name        String
-  quantity            Int     @default(1)
-  unit_price          Float   @default(0)
+  quantity            Int      @default(1)
+  unit_price          Float    @default(0)
 
   purchase_invoice PurchaseInvoice @relation(fields: [purchase_invoice_id], references: [id], onDelete: Cascade)
   product          Product?        @relation(fields: [product_id], references: [id])
@@ -179,12 +181,12 @@ model PurchaseInvoiceItem {
 }
 
 model Order {
-  id            String   @id @default(uuid())
+  id            Int      @id @default(autoincrement())
   customer_name String
   request       String
   status        String   @default("pending")
   notes         String?
-  user_id       String
+  user_id       Int
   created_at    DateTime @default(now())
   updated_at    DateTime @updatedAt
 
@@ -196,7 +198,7 @@ model Order {
 }
 
 model InstallmentPlanConfig {
-  id         String   @id @default(uuid())
+  id         Int      @id @default(autoincrement())
   name       String
   months     Int
   min_amount Float
@@ -207,28 +209,28 @@ model InstallmentPlanConfig {
 }
 
 model ReturnTransaction {
-  id            String       @id @default(uuid())
-  invoice_id    String
-  returned_by   String // User ID
-  total_refund  Float
-  created_at    DateTime     @default(now())
+  id           Int          @id @default(autoincrement())
+  invoice_id   Int
+  returned_by  Int
+  total_refund Float
+  created_at   DateTime     @default(now())
 
-  invoice       Invoice      @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
-  items         ReturnItem[]
+  invoice Invoice      @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
+  items   ReturnItem[]
 
   @@map("return_transactions")
 }
 
 model ReturnItem {
-  id                    String            @id @default(uuid())
-  return_transaction_id String
-  product_id            String?
+  id                    Int      @id @default(autoincrement())
+  return_transaction_id Int
+  product_id            Int?
   product_name          String
   quantity              Int
   price                 Float
 
-  return_transaction    ReturnTransaction @relation(fields: [return_transaction_id], references: [id], onDelete: Cascade)
-  product               Product?          @relation(fields: [product_id], references: [id])
+  return_transaction ReturnTransaction @relation(fields: [return_transaction_id], references: [id], onDelete: Cascade)
+  product            Product?          @relation(fields: [product_id], references: [id])
 
   @@map("return_items")
 }

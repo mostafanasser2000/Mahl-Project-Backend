@@ -1,28 +1,31 @@
-const express = require('express');
-const { v4: uuidv4 } = require('uuid');
-const prisma = require('../db');
-const { authMiddleware } = require('../middleware/auth');
+const express = require("express");
+const prisma = require("../db");
+const { authMiddleware } = require("../middleware/auth");
 
 const router = express.Router();
 
-router.get('/', authMiddleware, async (req, res) => {
-  const customers = await prisma.customer.findMany({ orderBy: { name: 'asc' } });
+router.get("/", authMiddleware, async (req, res) => {
+  const customers = await prisma.customer.findMany({ orderBy: { id: "asc" } });
   res.json(customers);
 });
 
-router.get('/:id', authMiddleware, async (req, res) => {
-  const customer = await prisma.customer.findUnique({ where: { id: req.params.id } });
-  if (!customer) return res.status(404).json({ message: 'Customer not found' });
+router.get("/:id", authMiddleware, async (req, res) => {
+  const customerId = parseInt(req.params.id, 10);
+  if (isNaN(customerId))
+    return res.status(400).json({ message: "Invalid customer ID" });
+  const customer = await prisma.customer.findUnique({
+    where: { id: customerId },
+  });
+  if (!customer) return res.status(404).json({ message: "Customer not found" });
   res.json(customer);
 });
 
-router.post('/', authMiddleware, async (req, res) => {
+router.post("/", authMiddleware, async (req, res) => {
   const { name, phone, total_debt = 0, monthly_installment = 0 } = req.body;
-  if (!name) return res.status(400).json({ message: 'Name required' });
+  if (!name) return res.status(400).json({ message: "Name required" });
 
   const customer = await prisma.customer.create({
     data: {
-      id: uuidv4(),
       name: name.trim(),
       phone: phone?.trim() || null,
       total_debt,
@@ -32,93 +35,125 @@ router.post('/', authMiddleware, async (req, res) => {
   res.json(customer);
 });
 
-router.put('/:id', authMiddleware, async (req, res) => {
+router.put("/:id", authMiddleware, async (req, res) => {
+  const customerId = parseInt(req.params.id, 10);
+  if (isNaN(customerId))
+    return res.status(400).json({ message: "Invalid customer ID" });
   const { name, phone, total_debt, monthly_installment } = req.body;
   try {
     const customer = await prisma.customer.update({
-      where: { id: req.params.id },
+      where: { id: customerId },
       data: {
         ...(name !== undefined ? { name: name.trim() } : {}),
         ...(phone !== undefined ? { phone: phone?.trim() || null } : {}),
         ...(total_debt !== undefined ? { total_debt } : {}),
-        ...(monthly_installment !== undefined ? { monthly_installment: parseFloat(monthly_installment || 0) } : {}),
+        ...(monthly_installment !== undefined
+          ? { monthly_installment: parseFloat(monthly_installment || 0) }
+          : {}),
       },
     });
     res.json(customer);
   } catch (err) {
-    if (err.code === 'P2025') return res.status(404).json({ message: 'Customer not found' });
+    if (err.code === "P2025")
+      return res.status(404).json({ message: "Customer not found" });
     throw err;
   }
 });
 
-router.delete('/:id', authMiddleware, async (req, res) => {
-  await prisma.customer.delete({ where: { id: req.params.id } });
-  res.json({ success: true });
+router.delete("/:id", authMiddleware, async (req, res) => {
+  const customerId = parseInt(req.params.id, 10);
+  if (isNaN(customerId))
+    return res.status(400).json({ message: "Invalid customer ID" });
+  try {
+    await prisma.customer.delete({ where: { id: customerId } });
+    res.json({ success: true });
+  } catch (err) {
+    if (err.code === "P2025")
+      return res.status(404).json({ message: "Customer not found" });
+    throw err;
+  }
 });
 
-router.get('/:id/transactions', authMiddleware, async (req, res) => {
+router.get("/:id/transactions", authMiddleware, async (req, res) => {
+  const customerId = parseInt(req.params.id, 10);
+  if (isNaN(customerId))
+    return res.status(400).json({ message: "Invalid customer ID" });
   const txs = await prisma.customerTransaction.findMany({
-    where: { customer_id: req.params.id },
+    where: { customer_id: customerId },
     include: { user: { select: { username: true, full_name: true } } },
-    orderBy: { created_at: 'desc' },
+    orderBy: { created_at: "desc" },
   });
 
   // Find all return transaction IDs from the transactions
   const returnIds = txs
-    .filter(tx => tx.type === 'return_refund' && tx.reference_id)
-    .map(tx => tx.reference_id);
+    .filter((tx) => tx.type === "return_refund" && tx.reference_id)
+    .map((tx) => parseInt(tx.reference_id, 10))
+    .filter((id) => !isNaN(id));
 
-  const returnTxs = await prisma.returnTransaction.findMany({
-    where: { id: { in: returnIds } },
-    select: { id: true, invoice_id: true }
-  });
+  const returnTxs =
+    returnIds.length > 0
+      ? await prisma.returnTransaction.findMany({
+          where: { id: { in: returnIds } },
+          select: { id: true, invoice_id: true },
+        })
+      : [];
 
-  const returnToInvoiceMap = new Map(returnTxs.map(r => [r.id, r.invoice_id]));
+  const returnToInvoiceMap = new Map(
+    returnTxs.map((r) => [String(r.id), r.invoice_id]),
+  );
 
-  res.json(txs.map((tx) => {
-    let invoiceId = null;
-    if (tx.type === 'purchase_on_credit' || tx.type === 'payment_installment') {
-      invoiceId = tx.reference_id; // For credit purchases and down payments, reference_id is the invoice ID
-    } else if (tx.type === 'return_refund' && tx.reference_id) {
-      invoiceId = returnToInvoiceMap.get(tx.reference_id) || null;
-    }
+  res.json(
+    txs.map((tx) => {
+      let invoiceId = null;
+      if (
+        tx.type === "purchase_on_credit" ||
+        tx.type === "payment_installment"
+      ) {
+        invoiceId = tx.reference_id ? parseInt(tx.reference_id, 10) : null;
+      } else if (tx.type === "return_refund" && tx.reference_id) {
+        invoiceId = returnToInvoiceMap.get(String(tx.reference_id)) || null;
+      }
 
-    return {
-      id: tx.id,
-      customer_id: tx.customer_id,
-      amount: tx.amount,
-      type: tx.type,
-      note: tx.note,
-      reference_id: tx.reference_id,
-      invoice_id: invoiceId,
-      performed_by: tx.performed_by,
-      created_at: tx.created_at,
-      performed_by_user: tx.user ? { username: tx.user.username, full_name: tx.user.full_name } : null,
-    };
-  }));
+      return {
+        id: tx.id,
+        customer_id: tx.customer_id,
+        amount: tx.amount,
+        type: tx.type,
+        note: tx.note,
+        reference_id: tx.reference_id,
+        invoice_id: invoiceId,
+        performed_by: tx.performed_by,
+        created_at: tx.created_at,
+        performed_by_user: tx.user
+          ? { username: tx.user.username, full_name: tx.user.full_name }
+          : null,
+      };
+    }),
+  );
 });
 
-router.post('/:id/transactions', authMiddleware, async (req, res) => {
+router.post("/:id/transactions", authMiddleware, async (req, res) => {
+  const customerId = parseInt(req.params.id, 10);
+  if (isNaN(customerId))
+    return res.status(400).json({ message: "Invalid customer ID" });
   const { amount, type, note, reference_id } = req.body;
-  const customerId = req.params.id;
 
   const [transaction] = await prisma.$transaction([
     prisma.customerTransaction.create({
       data: {
-        id: uuidv4(),
         customer_id: customerId,
         amount,
         type,
         note: note?.trim() || null,
-        reference_id: reference_id || null,
-        performed_by: req.user.id,
+        reference_id: reference_id ? String(reference_id) : null,
+        performed_by: req.user.id ? parseInt(req.user.id, 10) : null,
       },
     }),
     prisma.customer.update({
       where: { id: customerId },
       data: {
         total_debt: {
-          increment: type === 'purchase_on_credit' ? amount : -amount,
+          increment: type === "purchase_on_credit" ? amount : -amount,
         },
       },
     }),

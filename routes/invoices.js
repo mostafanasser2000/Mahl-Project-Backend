@@ -1,71 +1,107 @@
-const express = require('express');
-const { v4: uuidv4 } = require('uuid');
-const prisma = require('../db');
-const { authMiddleware } = require('../middleware/auth');
+const express = require("express");
+const prisma = require("../db");
+const { authMiddleware } = require("../middleware/auth");
 
 const router = express.Router();
 
-router.get('/', authMiddleware, async (req, res) => {
+router.get("/", authMiddleware, async (req, res) => {
   const { start, end } = req.query;
 
   const now = new Date();
-  const startDate = start ? new Date(start) : new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const endDate = end ? new Date(end) : new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  const startDate = start
+    ? new Date(start)
+    : new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  const endDate = end
+    ? new Date(end)
+    : new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        23,
+        59,
+        59,
+        999,
+      );
 
   const invoices = await prisma.invoice.findMany({
     where: { created_at: { gte: startDate, lte: endDate } },
     include: {
       customer: { select: { name: true } },
-      items: { include: { product: { select: { name: true, barcode: true } } } },
+      items: {
+        include: {
+          product: { select: { name: true, barcode: true, sku: true } },
+        },
+      },
       returns: { include: { items: true } },
     },
-    orderBy: { created_at: 'desc' },
+    orderBy: { created_at: "desc" },
   });
 
-  res.json(invoices.map((inv) => ({
-    id: inv.id,
-    created_at: inv.created_at,
-    updated_at: inv.updated_at,
-    total_amount: inv.total_amount,
-    is_credit: inv.is_credit,
-    customer_id: inv.customer_id,
-    customer_name: inv.customer_name,
-    user_id: inv.user_id,
-    customer: inv.customer,
-    down_payment: inv.down_payment,
-    payment_status: inv.payment_status,
-    returns: inv.returns,
-    invoice_items: inv.items.map((item) => ({
-      id: item.id,
-      quantity: item.quantity,
-      price: item.price,
-      cost: item.cost,
-      product_id: item.product_id,
-      product: item.product,
+  res.json(
+    invoices.map((inv) => ({
+      id: inv.id,
+      created_at: inv.created_at,
+      updated_at: inv.updated_at,
+      total_amount: inv.total_amount,
+      is_credit: inv.is_credit,
+      customer_id: inv.customer_id,
+      customer_name: inv.customer_name,
+      user_id: inv.user_id,
+      customer: inv.customer,
+      down_payment: inv.down_payment,
+      payment_status: inv.payment_status,
+      returns: inv.returns,
+      invoice_items: inv.items.map((item) => ({
+        id: item.id,
+        quantity: item.quantity,
+        price: item.price,
+        cost: item.cost,
+        product_id: item.product_id,
+        product: item.product
+          ? {
+              name: item.product.name,
+              barcode: item.product.barcode || item.product.sku || null,
+            }
+          : null,
+      })),
     })),
-  })));
+  );
 });
 
-router.post('/', authMiddleware, async (req, res) => {
-  const { items, isCredit, customerId, customerName, userId, downPayment, paymentStatus } = req.body;
-  if (!items || items.length === 0) return res.status(400).json({ message: 'Items required' });
+router.post("/", authMiddleware, async (req, res) => {
+  const {
+    items,
+    isCredit,
+    customerId,
+    customerName,
+    userId,
+    downPayment,
+    paymentStatus,
+  } = req.body;
+  if (!items || items.length === 0)
+    return res.status(400).json({ message: "Items required" });
 
   const finalDownPayment = parseFloat(downPayment || 0);
   const finalPaymentStatus = paymentStatus || "paid";
 
   const totalAmount = items.reduce((sum, item) => {
-    const price = isCredit ? item.product.sell_price_credit : item.product.sell_price_cash;
+    const price = isCredit
+      ? item.product.sell_price_credit
+      : item.product.sell_price_cash;
     return sum + price * item.quantity;
   }, 0);
 
-  const invoiceId = uuidv4();
+  const parsedUserId = userId
+    ? parseInt(userId, 10)
+    : parseInt(req.user.id, 10);
+  const parsedCustomerId =
+    isCredit && customerId ? parseInt(customerId, 10) : null;
 
   const invoice = await prisma.$transaction(async (tx) => {
     const created = await tx.invoice.create({
       data: {
-        id: invoiceId,
-        user_id: userId,
-        customer_id: isCredit ? (customerId || null) : null,
+        user_id: parsedUserId,
+        customer_id: parsedCustomerId,
         customer_name: customerName || null,
         is_credit: isCredit,
         down_payment: finalDownPayment,
@@ -73,10 +109,11 @@ router.post('/', authMiddleware, async (req, res) => {
         total_amount: totalAmount,
         items: {
           create: items.map((item) => ({
-            id: uuidv4(),
-            product_id: item.product.id,
+            product_id: item.product?.id ? parseInt(item.product.id, 10) : null,
             quantity: item.quantity,
-            price: isCredit ? item.product.sell_price_credit : item.product.sell_price_cash,
+            price: isCredit
+              ? item.product.sell_price_credit
+              : item.product.sell_price_cash,
             cost: item.product.buy_price,
           })),
         },
@@ -85,30 +122,31 @@ router.post('/', authMiddleware, async (req, res) => {
 
     // Update stock for each product
     for (const item of items) {
-      await tx.product.update({
-        where: { id: item.product.id },
-        data: { stock: { decrement: item.quantity } },
-      });
+      if (item.product?.id) {
+        await tx.product.update({
+          where: { id: parseInt(item.product.id, 10) },
+          data: { stock: { decrement: item.quantity } },
+        });
+      }
     }
 
     // Credit sale: update customer debt and create transaction
-    if (isCredit && customerId) {
+    if (isCredit && parsedCustomerId) {
       const netDebt = totalAmount - finalDownPayment;
       await tx.customer.update({
-        where: { id: customerId },
+        where: { id: parsedCustomerId },
         data: { total_debt: { increment: netDebt } },
       });
 
       // Log the credit purchase
       await tx.customerTransaction.create({
         data: {
-          id: uuidv4(),
-          customer_id: customerId,
+          customer_id: parsedCustomerId,
           amount: totalAmount,
-          type: 'purchase_on_credit',
-          reference_id: invoiceId,
-          note: `${invoiceId.slice(0, 8)}`,
-          performed_by: userId,
+          type: "purchase_on_credit",
+          reference_id: String(created.id),
+          note: "#" + created.id,
+          performed_by: parsedUserId,
         },
       });
 
@@ -116,13 +154,12 @@ router.post('/', authMiddleware, async (req, res) => {
       if (finalDownPayment > 0) {
         await tx.customerTransaction.create({
           data: {
-            id: uuidv4(),
-            customer_id: customerId,
+            customer_id: parsedCustomerId,
             amount: finalDownPayment,
-            type: 'payment_installment',
-            reference_id: invoiceId,
-            note: `دفعة مقدم لفاتورة رقم ${invoiceId.slice(0, 8)}`,
-            performed_by: userId,
+            type: "payment_installment",
+            reference_id: String(created.id),
+            note: "دفعة مقدم لفاتورة رقم #" + created.id,
+            performed_by: parsedUserId,
           },
         });
       }
@@ -135,24 +172,30 @@ router.post('/', authMiddleware, async (req, res) => {
 });
 
 // Confirm delayed cash payment
-router.put('/:id/confirm-payment', authMiddleware, async (req, res) => {
+router.put("/:id/confirm-payment", authMiddleware, async (req, res) => {
+  const invoiceId = parseInt(req.params.id, 10);
+  if (isNaN(invoiceId))
+    return res.status(400).json({ message: "Invalid invoice ID" });
   try {
     const updated = await prisma.invoice.update({
-      where: { id: req.params.id },
-      data: { payment_status: 'paid' },
+      where: { id: invoiceId },
+      data: { payment_status: "paid" },
     });
     res.json(updated);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: 'Server error' });
+    res.status(500).json({ message: "Server error" });
   }
 });
 
 // Get single invoice details
-router.get('/:id', authMiddleware, async (req, res) => {
+router.get("/:id", authMiddleware, async (req, res) => {
+  const invoiceId = parseInt(req.params.id, 10);
+  if (isNaN(invoiceId))
+    return res.status(400).json({ message: "Invalid invoice ID" });
   try {
     const invoice = await prisma.invoice.findUnique({
-      where: { id: req.params.id },
+      where: { id: invoiceId },
       include: {
         user: true,
         customer: true,
@@ -168,7 +211,7 @@ router.get('/:id', authMiddleware, async (req, res) => {
         },
       },
     });
-    if (!invoice) return res.status(404).json({ message: 'Invoice not found' });
+    if (!invoice) return res.status(404).json({ message: "Invoice not found" });
     res.json({
       id: invoice.id,
       created_at: invoice.created_at,
@@ -193,36 +236,43 @@ router.get('/:id', authMiddleware, async (req, res) => {
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: 'Server error' });
+    res.status(500).json({ message: "Server error" });
   }
 });
 
 // Process Returns
-router.post('/:id/returns', authMiddleware, async (req, res) => {
+router.post("/:id/returns", authMiddleware, async (req, res) => {
+  const invoiceId = parseInt(req.params.id, 10);
+  if (isNaN(invoiceId))
+    return res.status(400).json({ message: "Invalid invoice ID" });
   const { items } = req.body; // Array of { product_id, product_name, quantity, price }
-  if (!items || items.length === 0) return res.status(400).json({ message: 'Items required' });
+  if (!items || items.length === 0)
+    return res.status(400).json({ message: "Items required" });
 
   try {
     const result = await prisma.$transaction(async (tx) => {
       const invoice = await tx.invoice.findUnique({
-        where: { id: req.params.id },
+        where: { id: invoiceId },
       });
-      if (!invoice) throw new Error('Invoice not found');
+      if (!invoice) throw new Error("Invoice not found");
 
-      const totalRefund = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-      const returnId = uuidv4();
+      const totalRefund = items.reduce(
+        (sum, item) => sum + item.price * item.quantity,
+        0,
+      );
+      const returnedByUserId = parseInt(req.user.id, 10);
 
       // Create return transaction
       const returnTx = await tx.returnTransaction.create({
         data: {
-          id: returnId,
           invoice_id: invoice.id,
-          returned_by: req.user.id,
+          returned_by: returnedByUserId,
           total_refund: totalRefund,
           items: {
             create: items.map((item) => ({
-              id: uuidv4(),
-              product_id: item.product_id || null,
+              product_id: item.product_id
+                ? parseInt(item.product_id, 10)
+                : null,
               product_name: item.product_name,
               quantity: item.quantity,
               price: item.price,
@@ -235,7 +285,7 @@ router.post('/:id/returns', authMiddleware, async (req, res) => {
       for (const item of items) {
         if (item.product_id) {
           await tx.product.update({
-            where: { id: item.product_id },
+            where: { id: parseInt(item.product_id, 10) },
             data: { stock: { increment: item.quantity } },
           });
         }
@@ -250,13 +300,12 @@ router.post('/:id/returns', authMiddleware, async (req, res) => {
 
         await tx.customerTransaction.create({
           data: {
-            id: uuidv4(),
             customer_id: invoice.customer_id,
             amount: totalRefund,
-            type: 'return_refund',
-            reference_id: returnId,
-            note: `مرتجع بضاعة لفاتورة رقم ${invoice.id.slice(0, 8)}`,
-            performed_by: req.user.id,
+            type: "return_refund",
+            reference_id: String(returnTx.id),
+            note: "مرتجع بضاعة لفاتورة رقم #" + invoice.id,
+            performed_by: returnedByUserId,
           },
         });
       }
@@ -267,7 +316,7 @@ router.post('/:id/returns', authMiddleware, async (req, res) => {
     res.json(result);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: err.message || 'Server error' });
+    res.status(500).json({ message: err.message || "Server error" });
   }
 });
 

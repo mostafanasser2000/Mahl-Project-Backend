@@ -44,10 +44,13 @@ router.post('/', authMiddleware, adminMiddleware, async (req, res) => {
 
 // Update config
 router.put('/:id', authMiddleware, adminMiddleware, async (req, res) => {
+  const configId = parseInt(req.params.id, 10);
+  if (isNaN(configId)) return res.status(400).json({ message: 'Invalid config ID' });
   const { name, months, min_amount, max_amount } = req.body;
   try {
     const config = await prisma.installmentPlanConfig.update({
       where: { id: req.params.id },
+      where: { id: configId },
       data: {
         ...(name !== undefined ? { name } : {}),
         ...(months !== undefined ? { months: parseInt(months, 10) } : {}),
@@ -64,9 +67,12 @@ router.put('/:id', authMiddleware, adminMiddleware, async (req, res) => {
 
 // Delete config
 router.delete('/:id', authMiddleware, adminMiddleware, async (req, res) => {
+  const configId = parseInt(req.params.id, 10);
+  if (isNaN(configId)) return res.status(400).json({ message: 'Invalid config ID' });
   try {
     await prisma.installmentPlanConfig.delete({
       where: { id: req.params.id },
+      where: { id: configId },
     });
     res.json({ success: true });
   } catch (err) {

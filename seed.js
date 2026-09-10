@@ -41,13 +41,23 @@ async function main() {
   console.log('Cleared. Seeding...');
 
   // ── Use the first admin user found ───────────────────────────────────────
-  const adminUser = await prisma.user.findFirst({ where: { role: 'admin' } });
+  let adminUser = await prisma.user.findFirst({ where: { role: 'admin' } });
   if (!adminUser) {
-    console.error('No admin user found. Run the app setup first, then re-run seed.');
-    process.exit(1);
+    const bcrypt = require('bcryptjs');
+    const hash = await bcrypt.hash('admin123', 10);
+    adminUser = await prisma.user.create({
+      data: {
+        username: 'admin',
+        full_name: 'مدير النظام',
+        password_hash: hash,
+        role: 'admin',
+      },
+    });
+    console.log('Created default admin user (admin / admin123)');
   }
 
   // ── Categories ───────────────────────────────────────────────────────────
+  // ── Categories ────────────────────────────────────────────────────────────
   const categoryNames = [
     'مواد غذائية',
     'مشروبات',
@@ -59,7 +69,7 @@ async function main() {
 
   const categories = await Promise.all(
     categoryNames.map((name) =>
-      prisma.category.create({ data: { id: uuidv4(), name } })
+      prisma.category.create({ data: { name } })
     )
   );
 
@@ -97,11 +107,11 @@ async function main() {
   ];
 
   const products = await Promise.all(
-    productData.map((p) =>
+    productData.map((p, idx) =>
       prisma.product.create({
         data: {
-          id: uuidv4(),
           name: p.name,
+          sku: String(1001 + idx),
           buy_price: p.buy,
           sell_price_cash: p.cash,
           sell_price_credit: p.credit,
@@ -134,7 +144,7 @@ async function main() {
   const customers = await Promise.all(
     customerData.map((c) =>
       prisma.customer.create({
-        data: { id: uuidv4(), name: c.name, phone: c.phone, total_debt: 0 },
+        data: { name: c.name, phone: c.phone, total_debt: 0 },
       })
     )
   );
@@ -160,12 +170,10 @@ async function main() {
       return sum + price * item.quantity;
     }, 0);
 
-    const invoiceId = uuidv4();
     const createdAt = daysAgo(randomBetween(0, 45));
 
-    await prisma.invoice.create({
+    const invoice = await prisma.invoice.create({
       data: {
-        id: invoiceId,
         user_id: adminUser.id,
         customer_id: customer?.id || null,
         customer_name: null,
@@ -174,7 +182,6 @@ async function main() {
         created_at: createdAt,
         items: {
           create: selectedProducts.map((item) => ({
-            id: uuidv4(),
             product_id: item.product.id,
             quantity: item.quantity,
             price: isCredit ? item.product.sell_price_credit : item.product.sell_price_cash,
@@ -191,12 +198,11 @@ async function main() {
       });
       await prisma.customerTransaction.create({
         data: {
-          id: uuidv4(),
           customer_id: customer.id,
           amount: totalAmount,
           type: 'purchase_on_credit',
-          reference_id: invoiceId,
-          note: `فاتورة رقم ${invoiceId.slice(0, 8)}`,
+          reference_id: String(invoice.id),
+          note: `فاتورة رقم #${invoice.id}`,
           created_at: createdAt,
         },
       });
@@ -212,7 +218,6 @@ async function main() {
     if (payment > 0) {
       await prisma.customerTransaction.create({
         data: {
-          id: uuidv4(),
           customer_id: cust.id,
           amount: payment,
           type: 'payment_installment',
@@ -245,7 +250,6 @@ async function main() {
   for (const exp of expenseData) {
     await prisma.expense.create({
       data: {
-        id: uuidv4(),
         title: exp.title,
         amount: exp.amount,
         type: exp.type,
@@ -258,7 +262,6 @@ async function main() {
   // Purchase invoice
   await prisma.expense.create({
     data: {
-      id: uuidv4(),
       title: 'شراء بضاعة من المورد',
       amount: products[0].buy_price * 20 + products[1].buy_price * 15,
       type: 'purchase',
@@ -266,13 +269,12 @@ async function main() {
       date: daysAgo(6),
       purchase_invoice: {
         create: {
-          id: uuidv4(),
           supplier_name: 'مورد الجملة المركزي',
           items: {
             create: [
-              { id: uuidv4(), product_id: products[0].id, product_name: products[0].name, quantity: 20, unit_price: products[0].buy_price },
-              { id: uuidv4(), product_id: products[1].id, product_name: products[1].name, quantity: 15, unit_price: products[1].buy_price },
-              { id: uuidv4(), product_id: products[6].id, product_name: products[6].name, quantity: 30, unit_price: products[6].buy_price },
+              { product_id: products[0].id, product_name: products[0].name, quantity: 20, unit_price: products[0].buy_price },
+              { product_id: products[1].id, product_name: products[1].name, quantity: 15, unit_price: products[1].buy_price },
+              { product_id: products[6].id, product_name: products[6].name, quantity: 30, unit_price: products[6].buy_price },
             ],
           },
         },
@@ -295,7 +297,6 @@ async function main() {
   for (const ord of orderData) {
     await prisma.order.create({
       data: {
-        id: uuidv4(),
         customer_name: ord.customer,
         request: ord.request,
         status: ord.status,
