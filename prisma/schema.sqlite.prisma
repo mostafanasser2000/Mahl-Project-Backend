@@ -80,14 +80,15 @@ model Customer {
 }
 
 model CustomerTransaction {
-  id           Int      @id @default(autoincrement())
-  customer_id  Int
-  amount       Float
-  type         String
-  note         String?
-  reference_id String?
-  performed_by Int?
-  created_at   DateTime @default(now())
+  id             Int      @id @default(autoincrement())
+  customer_id    Int
+  amount         Float
+  type           String
+  payment_method String   @default("cash")
+  note           String?
+  reference_id   String?
+  performed_by   Int?
+  created_at     DateTime @default(now())
 
   customer Customer @relation(fields: [customer_id], references: [id])
   user     User?    @relation(fields: [performed_by], references: [id])

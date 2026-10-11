@@ -50,6 +50,11 @@ router.get("/", authMiddleware, async (req, res) => {
       customer: inv.customer,
       down_payment: inv.down_payment,
       payment_status: inv.payment_status,
+      payment_method: inv.payment_status?.startsWith("paid:")
+        ? inv.payment_status.split(":")[1]
+        : inv.payment_status?.startsWith("paid")
+          ? "cash"
+          : null,
       returns: inv.returns,
       invoice_items: inv.items.map((item) => ({
         id: item.id,
@@ -77,12 +82,40 @@ router.post("/", authMiddleware, async (req, res) => {
     userId,
     downPayment,
     paymentStatus,
+    payment_method,
+    paymentMethod,
+    down_payment_method,
+    downPaymentMethod,
   } = req.body;
   if (!items || items.length === 0)
     return res.status(400).json({ message: "Items required" });
 
   const finalDownPayment = parseFloat(downPayment || 0);
-  const finalPaymentStatus = paymentStatus || "paid";
+  const rawPaymentMethod = payment_method || paymentMethod || down_payment_method || downPaymentMethod;
+  let cleanPaymentMethod = "cash";
+  if (rawPaymentMethod) {
+    const pm = String(rawPaymentMethod).trim().toLowerCase();
+    if (pm === "wallet" || pm === "محفظة") cleanPaymentMethod = "wallet";
+    else if (
+      pm === "instapay" ||
+      pm === "انستا باى" ||
+      pm === "انستاباي" ||
+      pm === "انستا باي"
+    )
+      cleanPaymentMethod = "instapay";
+    else cleanPaymentMethod = "cash";
+  }
+
+  let finalPaymentStatus = paymentStatus || "paid";
+  if (!isCredit) {
+    if (finalPaymentStatus === "pending") {
+      finalPaymentStatus = "pending";
+    } else {
+      finalPaymentStatus = `paid:${cleanPaymentMethod}`;
+    }
+  } else {
+    finalPaymentStatus = "paid";
+  }
 
   const totalAmount = items.reduce((sum, item) => {
     const price = isCredit
@@ -157,6 +190,7 @@ router.post("/", authMiddleware, async (req, res) => {
             customer_id: parsedCustomerId,
             amount: finalDownPayment,
             type: "payment_installment",
+            payment_method: cleanPaymentMethod,
             reference_id: String(created.id),
             note: "دفعة مقدم لفاتورة رقم #" + created.id,
             performed_by: parsedUserId,
@@ -171,19 +205,87 @@ router.post("/", authMiddleware, async (req, res) => {
   res.json(invoice);
 });
 
-// Confirm delayed cash payment
+// Confirm delayed cash payment with payment method
 router.put("/:id/confirm-payment", authMiddleware, async (req, res) => {
   const invoiceId = parseInt(req.params.id, 10);
   if (isNaN(invoiceId))
     return res.status(400).json({ message: "Invalid invoice ID" });
   try {
+    const rawPaymentMethod =
+      req.body.payment_method || req.body.paymentMethod;
+    let cleanPaymentMethod = "cash";
+    if (rawPaymentMethod) {
+      const pm = String(rawPaymentMethod).trim().toLowerCase();
+      if (pm === "wallet" || pm === "محفظة") cleanPaymentMethod = "wallet";
+      else if (
+        pm === "instapay" ||
+        pm === "انستا باى" ||
+        pm === "انستاباي" ||
+        pm === "انستا باي"
+      )
+        cleanPaymentMethod = "instapay";
+      else cleanPaymentMethod = "cash";
+    }
+
     const updated = await prisma.invoice.update({
       where: { id: invoiceId },
-      data: { payment_status: "paid" },
+      data: { payment_status: `paid:${cleanPaymentMethod}` },
     });
     res.json(updated);
   } catch (err) {
     console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// Get customer installment payments in date range for revenue page
+router.get("/payments", authMiddleware, async (req, res) => {
+  const { start, end } = req.query;
+
+  const now = new Date();
+  const startDate = start
+    ? new Date(start)
+    : new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  const endDate = end
+    ? new Date(end)
+    : new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        23,
+        59,
+        59,
+        999,
+      );
+
+  try {
+    const payments = await prisma.customerTransaction.findMany({
+      where: {
+        type: "payment_installment",
+        created_at: { gte: startDate, lte: endDate },
+      },
+      include: {
+        customer: { select: { id: true, name: true, phone: true } },
+        user: { select: { id: true, username: true, full_name: true } },
+      },
+      orderBy: { created_at: "desc" },
+    });
+
+    res.json(
+      payments.map((p) => ({
+        id: p.id,
+        customer_id: p.customer_id,
+        customer_name: p.customer?.name || "عميل",
+        amount: p.amount,
+        payment_method: p.payment_method || "cash",
+        note: p.note,
+        reference_id: p.reference_id,
+        created_at: p.created_at,
+        user_name: p.user?.full_name || p.user?.username || null,
+      })),
+    );
+  } catch (err) {
+    console.error("Error fetching payments:", err);
     res.status(500).json({ message: "Server error" });
   }
 });
@@ -224,6 +326,11 @@ router.get("/:id", authMiddleware, async (req, res) => {
       customer: invoice.customer,
       down_payment: invoice.down_payment,
       payment_status: invoice.payment_status,
+      payment_method: invoice.payment_status?.startsWith("paid:")
+        ? invoice.payment_status.split(":")[1]
+        : invoice.payment_status?.startsWith("paid")
+          ? "cash"
+          : null,
       returns: invoice.returns,
       invoice_items: invoice.items.map((item) => ({
         id: item.id,

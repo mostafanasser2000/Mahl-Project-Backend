@@ -34,7 +34,7 @@ router.get('/stats', authMiddleware, adminMiddleware, async (req, res) => {
       creditSales += inv.total_amount;
       downPayments += inv.down_payment;
     } else {
-      if (inv.payment_status === 'paid') {
+      if (inv.payment_status === 'paid' || inv.payment_status?.startsWith('paid')) {
         cashSales += inv.total_amount;
       } else {
         delayedCashSales += inv.total_amount;

@@ -119,6 +119,7 @@ router.get("/:id/transactions", authMiddleware, async (req, res) => {
         customer_id: tx.customer_id,
         amount: tx.amount,
         type: tx.type,
+        payment_method: tx.payment_method || "cash",
         note: tx.note,
         reference_id: tx.reference_id,
         invoice_id: invoiceId,
@@ -136,7 +137,22 @@ router.post("/:id/transactions", authMiddleware, async (req, res) => {
   const customerId = parseInt(req.params.id, 10);
   if (isNaN(customerId))
     return res.status(400).json({ message: "Invalid customer ID" });
-  const { amount, type, note, reference_id } = req.body;
+  const { amount, type, note, reference_id, payment_method, paymentMethod } = req.body;
+  const rawPaymentMethod = payment_method || paymentMethod;
+
+  let cleanPaymentMethod = "cash";
+  if (rawPaymentMethod) {
+    const pm = String(rawPaymentMethod).trim().toLowerCase();
+    if (pm === "wallet" || pm === "محفظة") cleanPaymentMethod = "wallet";
+    else if (
+      pm === "instapay" ||
+      pm === "انستا باى" ||
+      pm === "انستاباي" ||
+      pm === "انستا باي"
+    )
+      cleanPaymentMethod = "instapay";
+    else cleanPaymentMethod = "cash";
+  }
 
   const [transaction] = await prisma.$transaction([
     prisma.customerTransaction.create({
@@ -144,6 +160,7 @@ router.post("/:id/transactions", authMiddleware, async (req, res) => {
         customer_id: customerId,
         amount,
         type,
+        payment_method: cleanPaymentMethod,
         note: note?.trim() || null,
         reference_id: reference_id ? String(reference_id) : null,
         performed_by: req.user.id ? parseInt(req.user.id, 10) : null,

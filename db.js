@@ -28,7 +28,12 @@ let prisma;
 
 if (dbUrl && dbUrl.startsWith('file:')) {
   const dbRelativePath = dbUrl.replace(/^file:/, '');
-  const absoluteDbPath = path.resolve(__dirname, dbRelativePath);
+  let absoluteDbPath = path.isAbsolute(dbRelativePath)
+    ? dbRelativePath
+    : path.resolve(__dirname, dbRelativePath);
+  if (!fs.existsSync(absoluteDbPath) && fs.existsSync(path.resolve(__dirname, 'prisma', dbRelativePath))) {
+    absoluteDbPath = path.resolve(__dirname, 'prisma', dbRelativePath);
+  }
   console.log(`[Database] Connecting to SQLite database at: ${absoluteDbPath}`);
   prisma = new PrismaClient({
     datasources: {
