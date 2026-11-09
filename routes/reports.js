@@ -177,25 +177,63 @@ router.get('/overdue-customers', authMiddleware, adminMiddleware, async (req, re
     where: { total_debt: { gt: 0 } },
   });
 
-  const lastPayments = await prisma.customerTransaction.findMany({
-    where: {
-      customer_id: { in: customers.map((c) => c.id) },
-      type: 'payment_installment',
-    },
-    orderBy: { created_at: 'desc' },
-    select: { customer_id: true, created_at: true },
-    distinct: ['customer_id'],
-  });
+  if (customers.length === 0) {
+    return res.json([]);
+  }
+
+  const customerIds = customers.map((c) => c.id);
+
+  const [lastPayments, lastCreditPurchases] = await Promise.all([
+    prisma.customerTransaction.findMany({
+      where: {
+        customer_id: { in: customerIds },
+        type: 'payment_installment',
+      },
+      orderBy: { created_at: 'desc' },
+      select: { customer_id: true, created_at: true },
+      distinct: ['customer_id'],
+    }),
+    prisma.customerTransaction.findMany({
+      where: {
+        customer_id: { in: customerIds },
+        type: 'purchase_on_credit',
+      },
+      orderBy: { created_at: 'desc' },
+      select: { customer_id: true, created_at: true },
+      distinct: ['customer_id'],
+    }),
+  ]);
 
   const lastPaymentMap = new Map(lastPayments.map((p) => [p.customer_id, p.created_at]));
+  const lastCreditMap = new Map(lastCreditPurchases.map((c) => [c.customer_id, c.created_at]));
   const now = new Date();
 
   const result = customers
     .map((customer) => {
       const lastPaymentDate = lastPaymentMap.get(customer.id) ?? null;
-      const referenceDate = lastPaymentDate ?? customer.created_at;
-      const daysDiff = Math.floor((now - referenceDate) / (1000 * 60 * 60 * 24));
-      return { ...customer, last_payment_date: lastPaymentDate, days_overdue: daysDiff };
+      const lastCreditDate = lastCreditMap.get(customer.id) ?? null;
+
+      let referenceDate;
+      if (lastPaymentDate && lastCreditDate) {
+        referenceDate = lastCreditDate > lastPaymentDate ? lastCreditDate : lastPaymentDate;
+      } else if (lastPaymentDate) {
+        referenceDate = lastPaymentDate;
+      } else if (lastCreditDate) {
+        referenceDate = lastCreditDate;
+      } else {
+        referenceDate = customer.created_at;
+      }
+
+      const daysDiff = Math.max(
+        0,
+        Math.floor((now.getTime() - new Date(referenceDate).getTime()) / (1000 * 60 * 60 * 24))
+      );
+
+      return {
+        ...customer,
+        last_payment_date: lastPaymentDate ? lastPaymentDate.toISOString() : null,
+        days_overdue: daysDiff,
+      };
     })
     .filter((c) => c.days_overdue >= threshold)
     .sort((a, b) => b.days_overdue - a.days_overdue);

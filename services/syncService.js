@@ -63,7 +63,7 @@ const TABLE_SPECS = [
   {
     model: 'customer',
     table: 'customers',
-    fields: ['id', 'name', 'phone', 'total_debt', 'monthly_installment', 'created_at', 'updated_at'],
+    fields: ['id', 'name', 'phone', 'total_debt', 'monthly_installment', 'ledger_page', 'ledger_type', 'created_at', 'updated_at'],
     dateFields: ['created_at', 'updated_at'],
   },
   {
