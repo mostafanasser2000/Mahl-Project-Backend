@@ -21,7 +21,14 @@ router.get("/:id", authMiddleware, async (req, res) => {
 });
 
 router.post("/", authMiddleware, async (req, res) => {
-  const { name, phone, total_debt = 0, monthly_installment = 0, ledger_page, ledger_type } = req.body;
+  const {
+    name,
+    phone,
+    total_debt = 0,
+    monthly_installment = 0,
+    ledger_page,
+    ledger_type,
+  } = req.body;
   if (!name) return res.status(400).json({ message: "Name required" });
 
   const customer = await prisma.customer.create({
@@ -41,7 +48,14 @@ router.put("/:id", authMiddleware, async (req, res) => {
   const customerId = parseInt(req.params.id, 10);
   if (isNaN(customerId))
     return res.status(400).json({ message: "Invalid customer ID" });
-  const { name, phone, total_debt, monthly_installment, ledger_page, ledger_type } = req.body;
+  const {
+    name,
+    phone,
+    total_debt,
+    monthly_installment,
+    ledger_page,
+    ledger_type,
+  } = req.body;
   try {
     const customer = await prisma.customer.update({
       where: { id: customerId },
@@ -145,7 +159,8 @@ router.post("/:id/transactions", authMiddleware, async (req, res) => {
   const customerId = parseInt(req.params.id, 10);
   if (isNaN(customerId))
     return res.status(400).json({ message: "Invalid customer ID" });
-  const { amount, type, note, reference_id, payment_method, paymentMethod } = req.body;
+  const { amount, type, note, reference_id, payment_method, paymentMethod } =
+    req.body;
   const rawPaymentMethod = payment_method || paymentMethod;
 
   let cleanPaymentMethod = "cash";

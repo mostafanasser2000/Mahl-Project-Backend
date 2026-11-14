@@ -1,23 +1,25 @@
-const { Pool } = require('pg');
-const fs = require('fs');
-const path = require('path');
-const prisma = require('../db');
+const { Pool } = require("pg");
+const fs = require("fs");
+const path = require("path");
+const prisma = require("../db");
 
 // Read production DB URL
 function getProductionDbUrl() {
-  const envPath = path.join(__dirname, '..', '.env');
+  const envPath = path.join(__dirname, "..", ".env");
   if (fs.existsSync(envPath)) {
-    const content = fs.readFileSync(envPath, 'utf8');
+    const content = fs.readFileSync(envPath, "utf8");
     const match = content.match(/PRODUCTION_DATABASE_URL="?([^"\r\n]+)"?/);
     if (match) return match[1];
   }
-  return process.env.PRODUCTION_DATABASE_URL || '';
+  return process.env.PRODUCTION_DATABASE_URL || "";
 }
 
 function createPgPool() {
   const connectionString = getProductionDbUrl();
   if (!connectionString) {
-    throw new Error('PRODUCTION_DATABASE_URL is not configured in backend/.env');
+    throw new Error(
+      "PRODUCTION_DATABASE_URL is not configured in backend/.env",
+    );
   }
   return new Pool({
     connectionString,
@@ -27,97 +29,188 @@ function createPgPool() {
 }
 
 // Ensure backup folder exists
-const backupDir = path.join(__dirname, '..', 'prisma', 'backups');
+const backupDir = path.join(__dirname, "..", "prisma", "backups");
 if (!fs.existsSync(backupDir)) {
   fs.mkdirSync(backupDir, { recursive: true });
 }
 
-const syncHistoryPath = path.join(__dirname, '..', 'prisma', 'data', 'sync-history.json');
+const syncHistoryPath = path.join(
+  __dirname,
+  "..",
+  "prisma",
+  "data",
+  "sync-history.json",
+);
 
 // Table sync specification in dependency order
 const TABLE_SPECS = [
   {
-    model: 'user',
-    table: 'users',
-    fields: ['id', 'username', 'full_name', 'password_hash', 'role', 'is_active', 'created_at'],
-    dateFields: ['created_at'],
+    model: "user",
+    table: "users",
+    fields: [
+      "id",
+      "username",
+      "full_name",
+      "password_hash",
+      "role",
+      "is_active",
+      "created_at",
+    ],
+    dateFields: ["created_at"],
   },
   {
-    model: 'category',
-    table: 'categories',
-    fields: ['id', 'name', 'created_at'],
-    dateFields: ['created_at'],
+    model: "category",
+    table: "categories",
+    fields: ["id", "name", "created_at"],
+    dateFields: ["created_at"],
   },
   {
-    model: 'product',
-    table: 'products',
-    fields: ['id', 'sku', 'name', 'barcode', 'buy_price', 'sell_price_cash', 'sell_price_credit', 'stock', 'category_id', 'is_active', 'image_url', 'created_at', 'updated_at'],
-    dateFields: ['created_at', 'updated_at'],
+    model: "product",
+    table: "products",
+    fields: [
+      "id",
+      "sku",
+      "name",
+      "barcode",
+      "buy_price",
+      "sell_price_cash",
+      "sell_price_credit",
+      "stock",
+      "category_id",
+      "is_active",
+      "image_url",
+      "created_at",
+      "updated_at",
+    ],
+    dateFields: ["created_at", "updated_at"],
   },
   {
-    model: 'installmentPlanConfig',
-    table: 'installment_plan_configs',
-    fields: ['id', 'name', 'months', 'min_amount', 'max_amount', 'created_at'],
-    dateFields: ['created_at'],
+    model: "installmentPlanConfig",
+    table: "installment_plan_configs",
+    fields: ["id", "name", "months", "min_amount", "max_amount", "created_at"],
+    dateFields: ["created_at"],
   },
   {
-    model: 'customer',
-    table: 'customers',
-    fields: ['id', 'name', 'phone', 'total_debt', 'monthly_installment', 'ledger_page', 'ledger_type', 'created_at', 'updated_at'],
-    dateFields: ['created_at', 'updated_at'],
+    model: "customer",
+    table: "customers",
+    fields: [
+      "id",
+      "name",
+      "phone",
+      "total_debt",
+      "monthly_installment",
+      "ledger_page",
+      "ledger_type",
+      "created_at",
+      "updated_at",
+    ],
+    dateFields: ["created_at", "updated_at"],
   },
   {
-    model: 'customerTransaction',
-    table: 'customer_transactions',
-    fields: ['id', 'customer_id', 'amount', 'type', 'payment_method', 'note', 'reference_id', 'performed_by', 'created_at'],
-    dateFields: ['created_at'],
+    model: "customerTransaction",
+    table: "customer_transactions",
+    fields: [
+      "id",
+      "customer_id",
+      "amount",
+      "type",
+      "payment_method",
+      "note",
+      "reference_id",
+      "performed_by",
+      "created_at",
+    ],
+    dateFields: ["created_at"],
   },
   {
-    model: 'invoice',
-    table: 'invoices',
-    fields: ['id', 'user_id', 'customer_id', 'customer_name', 'is_credit', 'down_payment', 'payment_status', 'total_amount', 'created_at', 'updated_at'],
-    dateFields: ['created_at', 'updated_at'],
+    model: "invoice",
+    table: "invoices",
+    fields: [
+      "id",
+      "user_id",
+      "customer_id",
+      "customer_name",
+      "is_credit",
+      "down_payment",
+      "payment_status",
+      "total_amount",
+      "created_at",
+      "updated_at",
+    ],
+    dateFields: ["created_at", "updated_at"],
   },
   {
-    model: 'invoiceItem',
-    table: 'invoice_items',
-    fields: ['id', 'invoice_id', 'product_id', 'quantity', 'price', 'cost'],
+    model: "invoiceItem",
+    table: "invoice_items",
+    fields: ["id", "invoice_id", "product_id", "quantity", "price", "cost"],
     dateFields: [],
   },
   {
-    model: 'expense',
-    table: 'expenses',
-    fields: ['id', 'title', 'description', 'amount', 'date', 'type', 'user_id', 'created_at'],
-    dateFields: ['date', 'created_at'],
+    model: "expense",
+    table: "expenses",
+    fields: [
+      "id",
+      "title",
+      "description",
+      "amount",
+      "date",
+      "type",
+      "user_id",
+      "created_at",
+    ],
+    dateFields: ["date", "created_at"],
   },
   {
-    model: 'purchaseInvoice',
-    table: 'purchase_invoices',
-    fields: ['id', 'expense_id', 'supplier_name', 'created_at'],
-    dateFields: ['created_at'],
+    model: "purchaseInvoice",
+    table: "purchase_invoices",
+    fields: ["id", "expense_id", "supplier_name", "created_at"],
+    dateFields: ["created_at"],
   },
   {
-    model: 'purchaseInvoiceItem',
-    table: 'purchase_invoice_items',
-    fields: ['id', 'purchase_invoice_id', 'product_id', 'product_name', 'quantity', 'unit_price'],
+    model: "purchaseInvoiceItem",
+    table: "purchase_invoice_items",
+    fields: [
+      "id",
+      "purchase_invoice_id",
+      "product_id",
+      "product_name",
+      "quantity",
+      "unit_price",
+    ],
     dateFields: [],
   },
   {
-    model: 'order',
-    table: 'orders',
-    fields: ['id', 'customer_name', 'request', 'status', 'notes', 'user_id', 'created_at', 'updated_at'],
-    dateFields: ['created_at', 'updated_at'],
+    model: "order",
+    table: "orders",
+    fields: [
+      "id",
+      "customer_name",
+      "request",
+      "status",
+      "notes",
+      "user_id",
+      "created_at",
+      "updated_at",
+    ],
+    dateFields: ["created_at", "updated_at"],
   },
   {
-    model: 'returnTransaction',
-    table: 'return_transactions',
-    fields: ['id', 'invoice_id', 'returned_by', 'total_refund', 'created_at'],
-    dateFields: ['created_at'],
+    model: "returnTransaction",
+    table: "return_transactions",
+    fields: ["id", "invoice_id", "returned_by", "total_refund", "created_at"],
+    dateFields: ["created_at"],
   },
   {
-    model: 'returnItem',
-    table: 'return_items',
-    fields: ['id', 'return_transaction_id', 'product_id', 'product_name', 'quantity', 'price'],
+    model: "returnItem",
+    table: "return_items",
+    fields: [
+      "id",
+      "return_transaction_id",
+      "product_id",
+      "product_name",
+      "quantity",
+      "price",
+    ],
     dateFields: [],
   },
 ];
@@ -131,7 +224,7 @@ class SyncService {
     let pool;
     try {
       pool = createPgPool();
-      await pool.query('SELECT 1');
+      await pool.query("SELECT 1");
       const latencyMs = Date.now() - start;
       return { online: true, latencyMs };
     } catch (err) {
@@ -144,13 +237,13 @@ class SyncService {
   /**
    * Create an instant snapshot backup of the local SQLite database
    */
-  async backupLocalDatabase(label = 'manual') {
-    const dbPath = path.join(__dirname, '..', 'prisma', 'data', 'ledger.db');
+  async backupLocalDatabase(label = "manual") {
+    const dbPath = path.join(__dirname, "..", "prisma", "data", "ledger.db");
     if (!fs.existsSync(dbPath)) {
       throw new Error(`Database file not found at ${dbPath}`);
     }
 
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
     const filename = `backup-${label}-${timestamp}.db`;
     const targetPath = path.join(backupDir, filename);
 
@@ -172,7 +265,7 @@ class SyncService {
    */
   listBackups() {
     if (!fs.existsSync(backupDir)) return [];
-    const files = fs.readdirSync(backupDir).filter((f) => f.endsWith('.db'));
+    const files = fs.readdirSync(backupDir).filter((f) => f.endsWith(".db"));
     return files
       .map((f) => {
         const fullPath = path.join(backupDir, f);
@@ -225,7 +318,7 @@ class SyncService {
     let lastSync = null;
     if (fs.existsSync(syncHistoryPath)) {
       try {
-        const history = JSON.parse(fs.readFileSync(syncHistoryPath, 'utf8'));
+        const history = JSON.parse(fs.readFileSync(syncHistoryPath, "utf8"));
         lastSync = history[history.length - 1] || null;
       } catch (e) {}
     }
@@ -241,15 +334,17 @@ class SyncService {
   /**
    * Sync databases (two-way, push, or pull)
    */
-  async syncDatabases({ direction = 'two-way' } = {}) {
+  async syncDatabases({ direction = "two-way" } = {}) {
     // 1. Connection check
     const check = await this.checkCloudConnection();
     if (!check.online) {
-      throw new Error(`تعذر الاتصال بقاعدة بيانات نيون السحابية: ${check.error || 'غير متصل بالإنترنت'}`);
+      throw new Error(
+        `تعذر الاتصال بقاعدة بيانات نيون السحابية: ${check.error || "غير متصل بالإنترنت"}`,
+      );
     }
 
     // 2. Automatic safety backup before sync
-    const backup = await this.backupLocalDatabase('pre-sync');
+    const backup = await this.backupLocalDatabase("pre-sync");
     console.log(`[Sync] Created safety backup at ${backup.filename}`);
 
     const pool = createPgPool();
@@ -260,12 +355,16 @@ class SyncService {
 
     try {
       // 3. PULL FROM CLOUD (Neon -> Local SQLite)
-      if (direction === 'pull' || direction === 'two-way') {
-        console.log('[Sync] Starting PULL from Neon PostgreSQL to Local SQLite...');
+      if (direction === "pull" || direction === "two-way") {
+        console.log(
+          "[Sync] Starting PULL from Neon PostgreSQL to Local SQLite...",
+        );
         for (const spec of TABLE_SPECS) {
           let count = 0;
           try {
-            const queryRes = await pool.query(`SELECT * FROM "${spec.table}" ORDER BY id ASC`);
+            const queryRes = await pool.query(
+              `SELECT * FROM "${spec.table}" ORDER BY id ASC`,
+            );
             for (const row of queryRes.rows) {
               const data = {};
               for (const field of spec.fields) {
@@ -288,19 +387,26 @@ class SyncService {
             }
             results.pulled[spec.table] = count;
           } catch (tableErr) {
-            console.error(`[Sync] Error pulling table ${spec.table}:`, tableErr.message);
+            console.error(
+              `[Sync] Error pulling table ${spec.table}:`,
+              tableErr.message,
+            );
             results.pulled[spec.table] = `Error: ${tableErr.message}`;
           }
         }
       }
 
       // 4. PUSH TO CLOUD (Local SQLite -> Neon)
-      if (direction === 'push' || direction === 'two-way') {
-        console.log('[Sync] Starting PUSH from Local SQLite to Neon PostgreSQL...');
+      if (direction === "push" || direction === "two-way") {
+        console.log(
+          "[Sync] Starting PUSH from Local SQLite to Neon PostgreSQL...",
+        );
         for (const spec of TABLE_SPECS) {
           let count = 0;
           try {
-            const localRows = await prisma[spec.model].findMany({ orderBy: { id: 'asc' } });
+            const localRows = await prisma[spec.model].findMany({
+              orderBy: { id: "asc" },
+            });
             if (localRows.length > 0) {
               for (const row of localRows) {
                 const cols = [];
@@ -314,20 +420,21 @@ class SyncService {
                     cols.push(`"${field}"`);
                     placeholders.push(`$${idx}`);
                     values.push(row[field]);
-                    if (field !== 'id') {
+                    if (field !== "id") {
                       updates.push(`"${field}" = EXCLUDED."${field}"`);
                     }
                     idx++;
                   }
                 }
 
-                const conflictClause = updates.length > 0
-                  ? `ON CONFLICT (id) DO UPDATE SET ${updates.join(', ')}`
-                  : `ON CONFLICT (id) DO NOTHING`;
+                const conflictClause =
+                  updates.length > 0
+                    ? `ON CONFLICT (id) DO UPDATE SET ${updates.join(", ")}`
+                    : `ON CONFLICT (id) DO NOTHING`;
 
                 const query = `
-                  INSERT INTO "${spec.table}" (${cols.join(', ')})
-                  VALUES (${placeholders.join(', ')})
+                  INSERT INTO "${spec.table}" (${cols.join(", ")})
+                  VALUES (${placeholders.join(", ")})
                   ${conflictClause}
                 `;
 
@@ -356,7 +463,10 @@ class SyncService {
               // Ignore if table does not have a sequence
             }
           } catch (tableErr) {
-            console.error(`[Sync] Error pushing table ${spec.table}:`, tableErr.message);
+            console.error(
+              `[Sync] Error pushing table ${spec.table}:`,
+              tableErr.message,
+            );
             results.pushed[spec.table] = `Error: ${tableErr.message}`;
           }
         }
@@ -368,22 +478,26 @@ class SyncService {
         direction,
         backupFile: backup.filename,
         results,
-        status: 'success',
+        status: "success",
       };
 
       let history = [];
       if (fs.existsSync(syncHistoryPath)) {
         try {
-          history = JSON.parse(fs.readFileSync(syncHistoryPath, 'utf8'));
+          history = JSON.parse(fs.readFileSync(syncHistoryPath, "utf8"));
         } catch (e) {}
       }
       history.push(syncRecord);
       if (history.length > 50) history = history.slice(-50);
-      fs.writeFileSync(syncHistoryPath, JSON.stringify(history, null, 2), 'utf8');
+      fs.writeFileSync(
+        syncHistoryPath,
+        JSON.stringify(history, null, 2),
+        "utf8",
+      );
 
       return {
         success: true,
-        message: 'تمت مزامنة البيانات بنجاح',
+        message: "تمت مزامنة البيانات بنجاح",
         timestamp: syncRecord.timestamp,
         direction,
         backup: backup.filename,
