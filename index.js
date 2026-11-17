@@ -14,6 +14,7 @@ const dashboardRoutes = require('./routes/dashboard');
 const reportsRoutes = require('./routes/reports');
 const installmentConfigsRoutes = require('./routes/installment-configs');
 const revenueRoutes = require('./routes/revenue');
+const systemRoutes = require('./routes/system');
 
 const app = express();
 
@@ -48,6 +49,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/installment-configs', installmentConfigsRoutes);
 app.use('/api/revenue', revenueRoutes);
+app.use('/api/system', systemRoutes);
 
 const PORT = process.env.PORT || 3001;
 app.listen(PORT, () => {

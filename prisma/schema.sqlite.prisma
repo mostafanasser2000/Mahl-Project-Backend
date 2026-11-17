@@ -68,6 +68,8 @@ model Customer {
   phone               String?
   total_debt          Float    @default(0)
   monthly_installment Float    @default(0)
+  ledger_page         String?
+  ledger_type         String?  @default("الجديد")
   created_at          DateTime @default(now())
   updated_at          DateTime @updatedAt
 
