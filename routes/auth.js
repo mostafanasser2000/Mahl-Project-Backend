@@ -24,8 +24,17 @@ router.post("/login", async (req, res) => {
         .status(401)
         .json({ message: "اسم المستخدم أو كلمة المرور غير صحيحة" });
 
+    let permissions = [];
+    if (user.permissions) {
+      try {
+        permissions = typeof user.permissions === "string" ? JSON.parse(user.permissions) : user.permissions;
+      } catch {
+        permissions = [];
+      }
+    }
+
     const token = jwt.sign(
-      { id: user.id, username: user.username, role: user.role },
+      { id: user.id, username: user.username, role: user.role, permissions },
       JWT_SECRET,
       { expiresIn: "30d" },
     );
@@ -37,6 +46,7 @@ router.post("/login", async (req, res) => {
         username: user.username,
         fullName: user.full_name || user.username,
         role: user.role,
+        permissions,
       },
     });
   } catch (err) {
@@ -50,11 +60,22 @@ router.get("/me", authMiddleware, async (req, res) => {
     where: { id: parseInt(req.user.id, 10) },
   });
   if (!user) return res.status(404).json({ message: "User not found" });
+
+  let permissions = [];
+  if (user.permissions) {
+    try {
+      permissions = typeof user.permissions === "string" ? JSON.parse(user.permissions) : user.permissions;
+    } catch {
+      permissions = [];
+    }
+  }
+
   res.json({
     id: user.id,
     username: user.username,
     fullName: user.full_name || user.username,
     role: user.role,
+    permissions,
   });
 });
 

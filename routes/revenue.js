@@ -1,10 +1,10 @@
 const express = require('express');
 const prisma = require('../db');
-const { authMiddleware } = require('../middleware/auth');
+const { authMiddleware, requirePermission } = require('../middleware/auth');
 
 const router = express.Router();
 
-router.get('/', authMiddleware, async (req, res) => {
+router.get('/', authMiddleware, requirePermission('revenue.view'), async (req, res) => {
   const { start, end } = req.query;
 
   const now = new Date();

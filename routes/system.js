@@ -3,15 +3,18 @@ const fs = require('fs');
 const path = require('path');
 const syncService = require('../services/syncService');
 const updateService = require('../services/updateService');
-const { authMiddleware } = require('../middleware/auth');
+const { authMiddleware, adminMiddleware } = require('../middleware/auth');
 
 const router = express.Router();
+
+// Apply auth and admin check to all system routes
+router.use(authMiddleware, adminMiddleware);
 
 /**
  * GET /api/system/health
  * Comprehensive health status of the local instance and cloud connectivity
  */
-router.get('/health', authMiddleware, async (req, res) => {
+router.get('/health', async (req, res) => {
   try {
     const dbPath = path.join(__dirname, '..', 'prisma', 'data', 'ledger.db');
     let localDb = { exists: false, sizeBytes: 0, sizeFormatted: '0 KB' };
@@ -52,7 +55,7 @@ router.get('/health', authMiddleware, async (req, res) => {
  * POST /api/system/sync
  * Trigger database synchronization between local SQLite and Neon
  */
-router.post('/sync', authMiddleware, async (req, res) => {
+router.post('/sync', async (req, res) => {
   const { direction = 'two-way' } = req.body;
   try {
     const result = await syncService.syncDatabases({ direction });
@@ -66,7 +69,7 @@ router.post('/sync', authMiddleware, async (req, res) => {
  * POST /api/system/backup
  * Create an immediate snapshot backup of local SQLite
  */
-router.post('/backup', authMiddleware, async (req, res) => {
+router.post('/backup', async (req, res) => {
   try {
     const backup = await syncService.backupLocalDatabase('user-manual');
     res.json(backup);
@@ -79,7 +82,7 @@ router.post('/backup', authMiddleware, async (req, res) => {
  * GET /api/system/backups
  * List all available local database backups
  */
-router.get('/backups', authMiddleware, (req, res) => {
+router.get('/backups', (req, res) => {
   try {
     const backups = syncService.listBackups();
     res.json(backups);
@@ -92,7 +95,7 @@ router.get('/backups', authMiddleware, (req, res) => {
  * GET /api/system/updates/check
  * Check if Git updates are available for frontend or backend
  */
-router.get('/updates/check', authMiddleware, async (req, res) => {
+router.get('/updates/check', async (req, res) => {
   try {
     const status = await updateService.checkForUpdates();
     res.json(status);
@@ -105,7 +108,7 @@ router.get('/updates/check', authMiddleware, async (req, res) => {
  * POST /api/system/updates/apply
  * Apply available updates (git pull, prisma push)
  */
-router.post('/updates/apply', authMiddleware, async (req, res) => {
+router.post('/updates/apply', async (req, res) => {
   try {
     const result = await updateService.applyUpdates();
     res.json(result);

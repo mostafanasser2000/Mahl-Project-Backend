@@ -1,10 +1,13 @@
 const express = require("express");
 const prisma = require("../db");
-const { authMiddleware, adminMiddleware } = require("../middleware/auth");
+const { authMiddleware, requirePermission } = require("../middleware/auth");
 
 const router = express.Router();
 
-router.get("/stats", authMiddleware, adminMiddleware, async (req, res) => {
+// Guard all report endpoints
+router.use(authMiddleware, requirePermission("reports.view"));
+
+router.get("/stats", async (req, res) => {
   const { start, end } = req.query;
   if (!start || !end)
     return res.status(400).json({ message: "start and end required" });
@@ -77,8 +80,6 @@ router.get("/stats", authMiddleware, adminMiddleware, async (req, res) => {
 
 router.get(
   "/top-products",
-  authMiddleware,
-  adminMiddleware,
   async (req, res) => {
     const { start, end, limit = 5 } = req.query;
     if (!start || !end)
@@ -149,8 +150,6 @@ router.get(
 
 router.get(
   "/top-debtors",
-  authMiddleware,
-  adminMiddleware,
   async (req, res) => {
     const limit = parseInt(req.query.limit) || 5;
     const debtors = await prisma.customer.findMany({
@@ -165,7 +164,7 @@ router.get(
   },
 );
 
-router.get("/product-sales-stats", authMiddleware, async (req, res) => {
+router.get("/product-sales-stats", async (req, res) => {
   const [allItems, allReturns] = await Promise.all([
     prisma.invoiceItem.findMany({
       where: { product_id: { not: null } },
@@ -217,8 +216,6 @@ router.get("/product-sales-stats", authMiddleware, async (req, res) => {
 
 router.get(
   "/overdue-customers",
-  authMiddleware,
-  adminMiddleware,
   async (req, res) => {
     const threshold = parseInt(req.query.days) || 30;
 

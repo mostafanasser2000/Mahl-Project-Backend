@@ -1,10 +1,10 @@
 const express = require('express');
 const prisma = require('../db');
-const { authMiddleware, adminMiddleware } = require('../middleware/auth');
+const { authMiddleware, requirePermission } = require('../middleware/auth');
 
 const router = express.Router();
 
-router.get('/stats', authMiddleware, adminMiddleware, async (req, res) => {
+router.get('/stats', authMiddleware, requirePermission('dashboard.view'), async (req, res) => {
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
@@ -45,7 +45,7 @@ router.get('/stats', authMiddleware, adminMiddleware, async (req, res) => {
   });
 });
 
-router.get('/recent-transactions', authMiddleware, async (req, res) => {
+router.get('/recent-transactions', authMiddleware, requirePermission('dashboard.view'), async (req, res) => {
   const limit = parseInt(req.query.limit) || 10;
 
   const [invoices, payments] = await Promise.all([

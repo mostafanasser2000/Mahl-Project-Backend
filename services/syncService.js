@@ -53,6 +53,7 @@ const TABLE_SPECS = [
       "full_name",
       "password_hash",
       "role",
+      "permissions",
       "is_active",
       "created_at",
     ],
