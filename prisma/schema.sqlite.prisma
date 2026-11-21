@@ -15,6 +15,7 @@ model User {
   full_name     String?
   password_hash String
   role          String   @default("worker")
+  permissions   String   @default("[]")
   is_active     Boolean  @default(true)
   created_at    DateTime @default(now())
 

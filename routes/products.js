@@ -4,7 +4,7 @@ const path = require("path");
 const fs = require("fs");
 const multer = require("multer");
 const prisma = require("../db");
-const { authMiddleware } = require("../middleware/auth");
+const { authMiddleware, requirePermission, requireAnyPermission } = require("../middleware/auth");
 
 const router = express.Router();
 
@@ -29,17 +29,17 @@ const storage = multer.diskStorage({
 const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 } });
 
 // --- Categories ---
-router.get("/categories", authMiddleware, async (req, res) => {
+router.get("/categories", authMiddleware, requireAnyPermission(["inventory.view", "pos.view"]), async (req, res) => {
   res.json(await prisma.category.findMany({ orderBy: { name: "asc" } }));
 });
 
-router.post("/categories", authMiddleware, async (req, res) => {
+router.post("/categories", authMiddleware, requirePermission("inventory.manage"), async (req, res) => {
   const { name } = req.body;
   if (!name) return res.status(400).json({ message: "Name required" });
   res.json(await prisma.category.create({ data: { name: name.trim() } }));
 });
 
-router.put("/categories/:id", authMiddleware, async (req, res) => {
+router.put("/categories/:id", authMiddleware, requirePermission("inventory.manage"), async (req, res) => {
   const categoryId = parseInt(req.params.id, 10);
   if (isNaN(categoryId))
     return res.status(400).json({ message: "Invalid category ID" });
@@ -57,6 +57,7 @@ router.put("/categories/:id", authMiddleware, async (req, res) => {
 router.post(
   "/upload-image",
   authMiddleware,
+  requirePermission("inventory.manage"),
   upload.single("image"),
   (req, res) => {
     if (!req.file) return res.status(400).json({ message: "No file uploaded" });
@@ -64,7 +65,7 @@ router.post(
   },
 );
 
-router.delete("/image", authMiddleware, (req, res) => {
+router.delete("/image", authMiddleware, requirePermission("inventory.manage"), (req, res) => {
   const { imageUrl } = req.body;
   if (imageUrl) {
     const filePath = path.join(UPLOADS_DIR, path.basename(imageUrl));
@@ -74,7 +75,7 @@ router.delete("/image", authMiddleware, (req, res) => {
 });
 
 // --- Products ---
-router.get("/", authMiddleware, async (req, res) => {
+router.get("/", authMiddleware, requireAnyPermission(["inventory.view", "pos.view"]), async (req, res) => {
   const products = await prisma.product.findMany({
     include: { category: true },
     orderBy: { name: "asc" },
@@ -82,7 +83,7 @@ router.get("/", authMiddleware, async (req, res) => {
   res.json(products);
 });
 
-router.get("/:id", authMiddleware, async (req, res) => {
+router.get("/:id", authMiddleware, requireAnyPermission(["inventory.view", "pos.view"]), async (req, res) => {
   const productId = parseInt(req.params.id, 10);
   if (isNaN(productId))
     return res.status(400).json({ message: "Invalid product ID" });
@@ -94,7 +95,7 @@ router.get("/:id", authMiddleware, async (req, res) => {
   res.json(product);
 });
 
-router.post("/", authMiddleware, async (req, res) => {
+router.post("/", authMiddleware, requirePermission("inventory.manage"), async (req, res) => {
   const {
     name,
     barcode,
@@ -145,7 +146,7 @@ router.post("/", authMiddleware, async (req, res) => {
   res.json(product);
 });
 
-router.put("/:id", authMiddleware, async (req, res) => {
+router.put("/:id", authMiddleware, requirePermission("inventory.manage"), async (req, res) => {
   const productId = parseInt(req.params.id, 10);
   if (isNaN(productId))
     return res.status(400).json({ message: "Invalid product ID" });

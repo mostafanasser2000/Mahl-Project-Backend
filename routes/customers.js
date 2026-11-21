@@ -1,15 +1,15 @@
 const express = require("express");
 const prisma = require("../db");
-const { authMiddleware } = require("../middleware/auth");
+const { authMiddleware, requirePermission, requireAnyPermission } = require("../middleware/auth");
 
 const router = express.Router();
 
-router.get("/", authMiddleware, async (req, res) => {
+router.get("/", authMiddleware, requireAnyPermission(["customers.view", "pos.view"]), async (req, res) => {
   const customers = await prisma.customer.findMany({ orderBy: { id: "asc" } });
   res.json(customers);
 });
 
-router.get("/:id", authMiddleware, async (req, res) => {
+router.get("/:id", authMiddleware, requireAnyPermission(["customers.view", "pos.view"]), async (req, res) => {
   const customerId = parseInt(req.params.id, 10);
   if (isNaN(customerId))
     return res.status(400).json({ message: "Invalid customer ID" });
@@ -20,7 +20,7 @@ router.get("/:id", authMiddleware, async (req, res) => {
   res.json(customer);
 });
 
-router.post("/", authMiddleware, async (req, res) => {
+router.post("/", authMiddleware, requirePermission("customers.manage"), async (req, res) => {
   const {
     name,
     phone,
@@ -44,7 +44,7 @@ router.post("/", authMiddleware, async (req, res) => {
   res.json(customer);
 });
 
-router.put("/:id", authMiddleware, async (req, res) => {
+router.put("/:id", authMiddleware, requirePermission("customers.manage"), async (req, res) => {
   const customerId = parseInt(req.params.id, 10);
   if (isNaN(customerId))
     return res.status(400).json({ message: "Invalid customer ID" });
@@ -82,7 +82,7 @@ router.put("/:id", authMiddleware, async (req, res) => {
   }
 });
 
-router.delete("/:id", authMiddleware, async (req, res) => {
+router.delete("/:id", authMiddleware, requirePermission("customers.manage"), async (req, res) => {
   const customerId = parseInt(req.params.id, 10);
   if (isNaN(customerId))
     return res.status(400).json({ message: "Invalid customer ID" });
@@ -96,7 +96,7 @@ router.delete("/:id", authMiddleware, async (req, res) => {
   }
 });
 
-router.get("/:id/transactions", authMiddleware, async (req, res) => {
+router.get("/:id/transactions", authMiddleware, requirePermission("customers.view"), async (req, res) => {
   const customerId = parseInt(req.params.id, 10);
   if (isNaN(customerId))
     return res.status(400).json({ message: "Invalid customer ID" });
@@ -155,7 +155,7 @@ router.get("/:id/transactions", authMiddleware, async (req, res) => {
   );
 });
 
-router.post("/:id/transactions", authMiddleware, async (req, res) => {
+router.post("/:id/transactions", authMiddleware, requireAnyPermission(["customers.payment", "pos.view"]), async (req, res) => {
   const customerId = parseInt(req.params.id, 10);
   if (isNaN(customerId))
     return res.status(400).json({ message: "Invalid customer ID" });

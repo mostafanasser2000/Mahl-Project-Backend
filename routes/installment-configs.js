@@ -28,7 +28,6 @@ router.post('/', authMiddleware, adminMiddleware, async (req, res) => {
   try {
     const config = await prisma.installmentPlanConfig.create({
       data: {
-        id: uuidv4(),
         name,
         months: parseInt(months, 10),
         min_amount: parseFloat(min_amount),
@@ -49,7 +48,6 @@ router.put('/:id', authMiddleware, adminMiddleware, async (req, res) => {
   const { name, months, min_amount, max_amount } = req.body;
   try {
     const config = await prisma.installmentPlanConfig.update({
-      where: { id: req.params.id },
       where: { id: configId },
       data: {
         ...(name !== undefined ? { name } : {}),

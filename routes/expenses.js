@@ -1,10 +1,10 @@
 const express = require('express');
 const prisma = require('../db');
-const { authMiddleware } = require('../middleware/auth');
+const { authMiddleware, requirePermission } = require('../middleware/auth');
 
 const router = express.Router();
 
-router.get('/', authMiddleware, async (req, res) => {
+router.get('/', authMiddleware, requirePermission('expenses.view'), async (req, res) => {
   const { start, end } = req.query;
 
   const expenses = await prisma.expense.findMany({
@@ -34,7 +34,7 @@ router.get('/', authMiddleware, async (req, res) => {
   })));
 });
 
-router.post('/', authMiddleware, async (req, res) => {
+router.post('/', authMiddleware, requirePermission('expenses.manage'), async (req, res) => {
   const { title, description, amount, date, type } = req.body;
   if (!title || amount === undefined) return res.status(400).json({ message: 'Title and amount required' });
 
@@ -51,7 +51,7 @@ router.post('/', authMiddleware, async (req, res) => {
   res.json(expense);
 });
 
-router.post('/purchase', authMiddleware, async (req, res) => {
+router.post('/purchase', authMiddleware, requirePermission('expenses.manage'), async (req, res) => {
   const { title, description, supplier_name, items } = req.body;
   if (!items || items.length === 0) return res.status(400).json({ message: 'Items required' });
 
@@ -101,7 +101,7 @@ router.post('/purchase', authMiddleware, async (req, res) => {
   res.json(expense);
 });
 
-router.put('/:id', authMiddleware, async (req, res) => {
+router.put('/:id', authMiddleware, requirePermission('expenses.manage'), async (req, res) => {
   const expenseId = parseInt(req.params.id, 10);
   if (isNaN(expenseId)) return res.status(400).json({ message: 'Invalid expense ID' });
   const { title, description, amount, date } = req.body;
@@ -123,7 +123,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
   }
 });
 
-router.delete('/:id', authMiddleware, async (req, res) => {
+router.delete('/:id', authMiddleware, requirePermission('expenses.manage'), async (req, res) => {
   const expenseId = parseInt(req.params.id, 10);
   if (isNaN(expenseId)) return res.status(400).json({ message: 'Invalid expense ID' });
   try {

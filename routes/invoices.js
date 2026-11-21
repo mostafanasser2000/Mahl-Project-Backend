@@ -1,10 +1,10 @@
 const express = require("express");
 const prisma = require("../db");
-const { authMiddleware } = require("../middleware/auth");
+const { authMiddleware, requirePermission, requireAnyPermission } = require("../middleware/auth");
 
 const router = express.Router();
 
-router.get("/", authMiddleware, async (req, res) => {
+router.get("/", authMiddleware, requireAnyPermission(["invoices.view", "pos.view"]), async (req, res) => {
   const { start, end } = req.query;
 
   const now = new Date();
@@ -73,7 +73,7 @@ router.get("/", authMiddleware, async (req, res) => {
   );
 });
 
-router.post("/", authMiddleware, async (req, res) => {
+router.post("/", authMiddleware, requirePermission("pos.view"), async (req, res) => {
   const {
     items,
     isCredit,
@@ -206,7 +206,7 @@ router.post("/", authMiddleware, async (req, res) => {
 });
 
 // Confirm delayed cash payment with payment method
-router.put("/:id/confirm-payment", authMiddleware, async (req, res) => {
+router.put("/:id/confirm-payment", authMiddleware, requireAnyPermission(["invoices.view", "pos.view", "customers.payment"]), async (req, res) => {
   const invoiceId = parseInt(req.params.id, 10);
   if (isNaN(invoiceId))
     return res.status(400).json({ message: "Invalid invoice ID" });
@@ -239,7 +239,7 @@ router.put("/:id/confirm-payment", authMiddleware, async (req, res) => {
 });
 
 // Get customer installment payments in date range for revenue page
-router.get("/payments", authMiddleware, async (req, res) => {
+router.get("/payments", authMiddleware, requireAnyPermission(["invoices.view", "revenue.view"]), async (req, res) => {
   const { start, end } = req.query;
 
   const now = new Date();
@@ -291,7 +291,7 @@ router.get("/payments", authMiddleware, async (req, res) => {
 });
 
 // Get single invoice details
-router.get("/:id", authMiddleware, async (req, res) => {
+router.get("/:id", authMiddleware, requireAnyPermission(["invoices.view", "pos.view"]), async (req, res) => {
   const invoiceId = parseInt(req.params.id, 10);
   if (isNaN(invoiceId))
     return res.status(400).json({ message: "Invalid invoice ID" });
@@ -348,7 +348,7 @@ router.get("/:id", authMiddleware, async (req, res) => {
 });
 
 // Process Returns
-router.post("/:id/returns", authMiddleware, async (req, res) => {
+router.post("/:id/returns", authMiddleware, requirePermission("invoices.return"), async (req, res) => {
   const invoiceId = parseInt(req.params.id, 10);
   if (isNaN(invoiceId))
     return res.status(400).json({ message: "Invalid invoice ID" });
