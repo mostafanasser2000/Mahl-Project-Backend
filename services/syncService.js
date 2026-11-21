@@ -7,18 +7,25 @@ const prisma = require("../db");
 function getProductionDbUrl() {
   const envPath = path.join(__dirname, "..", ".env");
   if (fs.existsSync(envPath)) {
-    const content = fs.readFileSync(envPath, "utf8");
-    const match = content.match(/PRODUCTION_DATABASE_URL="?([^"\r\n]+)"?/);
-    if (match) return match[1];
+    try {
+      const content = fs.readFileSync(envPath, "utf8");
+      const match = content.match(/PRODUCTION_DATABASE_URL="?([^"\r\n]+)"?/);
+      if (match) return match[1];
+    } catch (e) {}
   }
-  return process.env.PRODUCTION_DATABASE_URL || "";
+  return (
+    process.env.PRODUCTION_DATABASE_URL ||
+    (process.env.DATABASE_URL && process.env.DATABASE_URL.startsWith("postgres")
+      ? process.env.DATABASE_URL
+      : "")
+  );
 }
 
 function createPgPool() {
   const connectionString = getProductionDbUrl();
   if (!connectionString) {
     throw new Error(
-      "PRODUCTION_DATABASE_URL is not configured in backend/.env",
+      "PRODUCTION_DATABASE_URL is not configured in backend/.env or environment variables",
     );
   }
   return new Pool({
@@ -28,19 +35,28 @@ function createPgPool() {
   });
 }
 
-// Ensure backup folder exists
-const backupDir = path.join(__dirname, "..", "prisma", "backups");
-if (!fs.existsSync(backupDir)) {
-  fs.mkdirSync(backupDir, { recursive: true });
+// Ensure backup folder exists (use /tmp on Vercel/serverless environments)
+const backupDir = process.env.VERCEL
+  ? path.join("/tmp", "backups")
+  : path.join(__dirname, "..", "prisma", "backups");
+
+try {
+  if (!fs.existsSync(backupDir)) {
+    fs.mkdirSync(backupDir, { recursive: true });
+  }
+} catch (err) {
+  console.warn("Could not create backup directory:", err.message);
 }
 
-const syncHistoryPath = path.join(
-  __dirname,
-  "..",
-  "prisma",
-  "data",
-  "sync-history.json",
-);
+const syncHistoryPath = process.env.VERCEL
+  ? path.join("/tmp", "sync-history.json")
+  : path.join(
+      __dirname,
+      "..",
+      "prisma",
+      "data",
+      "sync-history.json",
+    );
 
 // Table sync specification in dependency order
 const TABLE_SPECS = [
@@ -241,7 +257,24 @@ class SyncService {
   async backupLocalDatabase(label = "manual") {
     const dbPath = path.join(__dirname, "..", "prisma", "data", "ledger.db");
     if (!fs.existsSync(dbPath)) {
+      if (process.env.VERCEL) {
+        return {
+          success: false,
+          filename: `backup-${label}-skipped`,
+          skipped: true,
+          reason: "Running on Vercel (Postgres is primary, no local SQLite file)",
+          createdAt: new Date().toISOString(),
+        };
+      }
       throw new Error(`Database file not found at ${dbPath}`);
+    }
+
+    try {
+      if (!fs.existsSync(backupDir)) {
+        fs.mkdirSync(backupDir, { recursive: true });
+      }
+    } catch (err) {
+      console.warn("Could not create backup directory:", err.message);
     }
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -265,20 +298,24 @@ class SyncService {
    * List existing local database backups
    */
   listBackups() {
-    if (!fs.existsSync(backupDir)) return [];
-    const files = fs.readdirSync(backupDir).filter((f) => f.endsWith(".db"));
-    return files
-      .map((f) => {
-        const fullPath = path.join(backupDir, f);
-        const stat = fs.statSync(fullPath);
-        return {
-          filename: f,
-          sizeBytes: stat.size,
-          sizeFormatted: `${(stat.size / 1024).toFixed(1)} KB`,
-          createdAt: stat.mtime.toISOString(),
-        };
-      })
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    try {
+      if (!fs.existsSync(backupDir)) return [];
+      const files = fs.readdirSync(backupDir).filter((f) => f.endsWith(".db"));
+      return files
+        .map((f) => {
+          const fullPath = path.join(backupDir, f);
+          const stat = fs.statSync(fullPath);
+          return {
+            filename: f,
+            sizeBytes: stat.size,
+            sizeFormatted: `${(stat.size / 1024).toFixed(1)} KB`,
+            createdAt: stat.mtime.toISOString(),
+          };
+        })
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    } catch (err) {
+      return [];
+    }
   }
 
   /**
@@ -490,11 +527,15 @@ class SyncService {
       }
       history.push(syncRecord);
       if (history.length > 50) history = history.slice(-50);
-      fs.writeFileSync(
-        syncHistoryPath,
-        JSON.stringify(history, null, 2),
-        "utf8",
-      );
+      try {
+        fs.writeFileSync(
+          syncHistoryPath,
+          JSON.stringify(history, null, 2),
+          "utf8",
+        );
+      } catch (err) {
+        console.warn("Could not save sync history:", err.message);
+      }
 
       return {
         success: true,
