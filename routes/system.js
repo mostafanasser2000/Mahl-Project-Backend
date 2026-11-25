@@ -1,11 +1,16 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const multer = require('multer');
 const syncService = require('../services/syncService');
 const updateService = require('../services/updateService');
 const { authMiddleware, adminMiddleware } = require('../middleware/auth');
 
 const router = express.Router();
+const uploadBackup = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 100 * 1024 * 1024 }, // 100MB max
+});
 
 // Apply auth and admin check to all system routes
 router.use(authMiddleware, adminMiddleware);
@@ -40,6 +45,7 @@ router.get('/health', async (req, res) => {
       latencyMs: cloudConn.latencyMs,
       error: cloudConn.error || null,
       localDb,
+      backupDir: syncService.getBackupDirPath(),
       localStats: syncStats.localStats,
       cloudStats: syncStats.cloudStats,
       lastSync: syncStats.lastSync,
@@ -56,7 +62,7 @@ router.get('/health', async (req, res) => {
  * Trigger database synchronization between local SQLite and Neon
  */
 router.post('/sync', async (req, res) => {
-  const { direction = 'two-way' } = req.body;
+  const { direction = 'push' } = req.body;
   try {
     const result = await syncService.syncDatabases({ direction });
     res.json(result);
@@ -88,6 +94,37 @@ router.get('/backups', (req, res) => {
     res.json(backups);
   } catch (err) {
     res.status(500).json({ message: err.message || 'Failed to list backups' });
+  }
+});
+
+/**
+ * GET /api/system/backups/:filename/download
+ * Download a local .db backup file
+ */
+router.get('/backups/:filename/download', (req, res) => {
+  try {
+    const filePath = syncService.getBackupFilePath(req.params.filename);
+    res.download(filePath, path.basename(filePath));
+  } catch (err) {
+    res.status(404).json({ message: err.message || 'Backup file not found' });
+  }
+});
+
+/**
+ * POST /api/system/backups/restore
+ * Restore local SQLite from an existing backup filename or uploaded .db file
+ */
+router.post('/backups/restore', uploadBackup.single('file'), async (req, res) => {
+  try {
+    const filename = req.body?.filename;
+    const buffer = req.file?.buffer;
+    if (!filename && !buffer) {
+      return res.status(400).json({ message: 'يرجى تحديد ملف نسخة احتياطية للاستعادة' });
+    }
+    const result = await syncService.restoreLocalDatabase({ filename, buffer });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ message: err.message || 'فشلت عملية استعادة النسخة الاحتياطية' });
   }
 });
 
