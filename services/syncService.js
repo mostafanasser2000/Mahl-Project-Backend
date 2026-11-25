@@ -1,24 +1,29 @@
 const { Pool } = require("pg");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const prisma = require("../db");
 
-// Read production DB URL
-function getProductionDbUrl() {
+function getEnvVar(name) {
   const envPath = path.join(__dirname, "..", ".env");
   if (fs.existsSync(envPath)) {
     try {
       const content = fs.readFileSync(envPath, "utf8");
-      const match = content.match(/PRODUCTION_DATABASE_URL="?([^"\r\n]+)"?/);
-      if (match) return match[1];
+      const regex = new RegExp(`^\\s*${name}\\s*=\\s*"?([^"\\r\\n]+)"?`, "m");
+      const match = content.match(regex);
+      if (match) return match[1].trim();
     } catch (e) {}
   }
-  return (
-    process.env.PRODUCTION_DATABASE_URL ||
-    (process.env.DATABASE_URL && process.env.DATABASE_URL.startsWith("postgres")
-      ? process.env.DATABASE_URL
-      : "")
-  );
+  return process.env[name] || "";
+}
+
+// Read production DB URL
+function getProductionDbUrl() {
+  const prodUrl = getEnvVar("PRODUCTION_DATABASE_URL");
+  if (prodUrl) return prodUrl;
+  return process.env.DATABASE_URL && process.env.DATABASE_URL.startsWith("postgres")
+    ? process.env.DATABASE_URL
+    : "";
 }
 
 function createPgPool() {
@@ -35,10 +40,25 @@ function createPgPool() {
   });
 }
 
-// Ensure backup folder exists (use /tmp on Vercel/serverless environments)
-const backupDir = process.env.VERCEL
-  ? path.join("/tmp", "backups")
-  : path.join(__dirname, "..", "prisma", "backups");
+function getBackupDir() {
+  if (process.env.VERCEL) {
+    return path.join("/tmp", "backups");
+  }
+  const configured = getEnvVar("BACKUP_DIR");
+  if (configured) {
+    return configured.startsWith("~")
+      ? path.join(os.homedir(), configured.slice(1))
+      : path.resolve(configured);
+  }
+  const docsDir = path.join(os.homedir(), "Documents");
+  if (fs.existsSync(docsDir)) {
+    return path.join(docsDir, "LedgerBook-Backups");
+  }
+  return path.join(os.homedir(), "LedgerBook-Backups");
+}
+
+const backupDir = getBackupDir();
+const legacyBackupDir = path.join(__dirname, "..", "prisma", "backups");
 
 try {
   if (!fs.existsSync(backupDir)) {
@@ -252,6 +272,28 @@ class SyncService {
   }
 
   /**
+   * Return the active local backup directory path
+   */
+  getBackupDirPath() {
+    return backupDir;
+  }
+
+  /**
+   * Resolve a safe path for a backup filename
+   */
+  getBackupFilePath(filename) {
+    const safeName = path.basename(String(filename || ""));
+    if (!safeName.endsWith(".db")) {
+      throw new Error("Invalid backup filename");
+    }
+    const primaryPath = path.join(backupDir, safeName);
+    if (fs.existsSync(primaryPath)) return primaryPath;
+    const legacyPath = path.join(legacyBackupDir, safeName);
+    if (fs.existsSync(legacyPath)) return legacyPath;
+    throw new Error("Backup file not found");
+  }
+
+  /**
    * Create an instant snapshot backup of the local SQLite database
    */
   async backupLocalDatabase(label = "manual") {
@@ -277,6 +319,13 @@ class SyncService {
       console.warn("Could not create backup directory:", err.message);
     }
 
+    // Flush any WAL journal changes into the main .db file before copying
+    try {
+      await prisma.$executeRawUnsafe("PRAGMA wal_checkpoint(TRUNCATE)");
+    } catch (e) {
+      // Ignore if not in WAL mode
+    }
+
     const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
     const filename = `backup-${label}-${timestamp}.db`;
     const targetPath = path.join(backupDir, filename);
@@ -288,6 +337,7 @@ class SyncService {
       success: true,
       filename,
       filepath: targetPath,
+      backupDir,
       sizeBytes: stats.size,
       sizeFormatted: `${(stats.size / 1024).toFixed(1)} KB`,
       createdAt: new Date().toISOString(),
@@ -295,27 +345,85 @@ class SyncService {
   }
 
   /**
+   * Restore local SQLite database from a backup filename or uploaded buffer
+   */
+  async restoreLocalDatabase({ filename, buffer }) {
+    const dbPath = path.join(__dirname, "..", "prisma", "data", "ledger.db");
+    let sourceBuffer = buffer;
+
+    if (!sourceBuffer && filename) {
+      const sourcePath = this.getBackupFilePath(filename);
+      sourceBuffer = fs.readFileSync(sourcePath);
+    }
+
+    if (!sourceBuffer || sourceBuffer.length < 100) {
+      throw new Error("ملف النسخة الاحتياطية غير صالح أو فارغ");
+    }
+
+    // Verify SQLite magic header ("SQLite format 3\0")
+    const header = sourceBuffer.slice(0, 15).toString("utf8");
+    if (header !== "SQLite format 3") {
+      throw new Error("الملف المحدد ليس قاعدة بيانات SQLite صالحة");
+    }
+
+    // Create a safety backup of the current database before overwriting
+    let safetyBackup = null;
+    if (fs.existsSync(dbPath)) {
+      safetyBackup = await this.backupLocalDatabase("pre-restore");
+    }
+
+    await prisma.$disconnect();
+    try {
+      fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+      fs.writeFileSync(dbPath, sourceBuffer);
+      // Clean up any stale WAL/SHM sidecar files from the previous DB
+      for (const suffix of ["-wal", "-shm", "-journal"]) {
+        if (fs.existsSync(dbPath + suffix)) {
+          fs.unlinkSync(dbPath + suffix);
+        }
+      }
+    } finally {
+      await prisma.$connect();
+    }
+
+    return {
+      success: true,
+      message: "تم استعادة قاعدة البيانات بنجاح",
+      safetyBackup: safetyBackup?.filename || null,
+      restoredAt: new Date().toISOString(),
+    };
+  }
+
+  /**
    * List existing local database backups
    */
   listBackups() {
-    try {
-      if (!fs.existsSync(backupDir)) return [];
-      const files = fs.readdirSync(backupDir).filter((f) => f.endsWith(".db"));
-      return files
-        .map((f) => {
-          const fullPath = path.join(backupDir, f);
+    const results = [];
+    const seen = new Set();
+
+    for (const dir of [backupDir, legacyBackupDir]) {
+      try {
+        if (!fs.existsSync(dir)) continue;
+        const files = fs.readdirSync(dir).filter((f) => f.endsWith(".db"));
+        for (const f of files) {
+          if (seen.has(f)) continue;
+          seen.add(f);
+          const fullPath = path.join(dir, f);
           const stat = fs.statSync(fullPath);
-          return {
+          results.push({
             filename: f,
+            filepath: fullPath,
             sizeBytes: stat.size,
             sizeFormatted: `${(stat.size / 1024).toFixed(1)} KB`,
             createdAt: stat.mtime.toISOString(),
-          };
-        })
-        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-    } catch (err) {
-      return [];
+          });
+        }
+      } catch (err) {
+        // Ignore unreadable dir
+      }
     }
+
+    return results.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   }
 
   /**
@@ -370,15 +478,26 @@ class SyncService {
   }
 
   /**
-   * Sync databases (two-way, push, or pull)
+   * Sync databases (push, pull, or two-way)
+   * Note: Local SQLite is the primary source of truth; Neon is the cloud backup.
    */
-  async syncDatabases({ direction = "two-way" } = {}) {
+  async syncDatabases({ direction = "push" } = {}) {
     // 1. Connection check
     const check = await this.checkCloudConnection();
     if (!check.online) {
       throw new Error(
         `تعذر الاتصال بقاعدة بيانات نيون السحابية: ${check.error || "غير متصل بالإنترنت"}`,
       );
+    }
+
+    // Safety guard: never wipe Neon with an empty/uninitialized local DB
+    if (direction === "push") {
+      const localUsers = await prisma.user.count();
+      if (localUsers === 0) {
+        throw new Error(
+          "قاعدة البيانات المحلية فارغة (لا يوجد مستخدمين). تم إلغاء الرفع لحماية النسخة السحابية.",
+        );
+      }
     }
 
     // 2. Automatic safety backup before sync
@@ -435,7 +554,75 @@ class SyncService {
       }
 
       // 4. PUSH TO CLOUD (Local SQLite -> Neon)
-      if (direction === "push" || direction === "two-way") {
+      if (direction === "push") {
+        console.log(
+          "[Sync] Starting ATOMIC MIRROR PUSH from Local SQLite to Neon PostgreSQL...",
+        );
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+
+          // Clear existing cloud tables in reverse dependency order
+          for (let i = TABLE_SPECS.length - 1; i >= 0; i--) {
+            const spec = TABLE_SPECS[i];
+            await client.query(`DELETE FROM "${spec.table}"`);
+          }
+
+          // Insert all local SQLite rows in forward dependency order
+          for (const spec of TABLE_SPECS) {
+            const localRows = await prisma[spec.model].findMany({
+              orderBy: { id: "asc" },
+            });
+
+            if (localRows.length > 0) {
+              for (const row of localRows) {
+                const cols = [];
+                const placeholders = [];
+                const values = [];
+
+                let idx = 1;
+                for (const field of spec.fields) {
+                  if (row[field] !== undefined) {
+                    cols.push(`"${field}"`);
+                    placeholders.push(`$${idx}`);
+                    values.push(row[field]);
+                    idx++;
+                  }
+                }
+
+                const query = `
+                  INSERT INTO "${spec.table}" (${cols.join(", ")})
+                  VALUES (${placeholders.join(", ")})
+                `;
+                await client.query(query, values);
+              }
+            }
+            results.pushed[spec.table] = localRows.length;
+
+            // Safely reset Postgres sequence if it exists
+            await client.query(`
+              DO $$
+              DECLARE
+                seq_name text;
+                max_val integer;
+              BEGIN
+                seq_name := pg_get_serial_sequence('${spec.table}', 'id');
+                IF seq_name IS NOT NULL THEN
+                  EXECUTE 'SELECT COALESCE(MAX(id), 1) FROM "${spec.table}"' INTO max_val;
+                  PERFORM setval(seq_name, max_val);
+                END IF;
+              END $$;
+            `);
+          }
+
+          await client.query("COMMIT");
+        } catch (pushErr) {
+          await client.query("ROLLBACK").catch(() => {});
+          throw new Error(`فشل رفع البيانات إلى نيون (تم التراجع لحماية السحابة): ${pushErr.message}`);
+        } finally {
+          client.release();
+        }
+      } else if (direction === "two-way") {
         console.log(
           "[Sync] Starting PUSH from Local SQLite to Neon PostgreSQL...",
         );

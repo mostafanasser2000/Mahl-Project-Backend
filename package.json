@@ -20,7 +20,7 @@
     "seed:local": "DATABASE_URL=file:./prisma/data/ledger.db node seed.js",
     "migrate:local": "node migrate-local-sqlite.js",
     "migrate:production": "node migrate-production-data.js",
-    "postinstall": "prisma generate && prisma migrate deploy"
+    "postinstall": "node -e \"const u=process.env.DATABASE_URL||''; if(u.startsWith('postgres')){require('child_process').execSync('npx prisma generate && npx prisma migrate deploy',{stdio:'inherit'});}else{require('child_process').execSync('npx prisma generate --schema=prisma/schema.sqlite.prisma',{stdio:'inherit'});}\""
   },
   "devDependencies": {
     "@yao-pkg/pkg": "^5.12.0"
