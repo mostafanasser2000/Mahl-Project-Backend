@@ -44,6 +44,61 @@ router.post("/", authMiddleware, requirePermission("customers.manage"), async (r
   res.json(customer);
 });
 
+router.post("/batch", authMiddleware, requirePermission("customers.manage"), async (req, res) => {
+  const { names } = req.body;
+  if (!Array.isArray(names)) {
+    return res.status(400).json({ message: "names array is required" });
+  }
+
+  const cleanedNames = names
+    .map((n) => (typeof n === "string" ? n.trim() : ""))
+    .filter((n) => n.length > 0);
+
+  if (cleanedNames.length === 0) {
+    return res.status(400).json({ message: "No valid customer names provided" });
+  }
+
+  const existingCustomers = await prisma.customer.findMany({
+    select: { name: true },
+  });
+  const seen = new Set(existingCustomers.map((c) => c.name.trim().toLowerCase()));
+
+  const uniqueNewNames = [];
+  let skippedCount = 0;
+  for (const name of cleanedNames) {
+    const key = name.toLowerCase();
+    if (seen.has(key)) {
+      skippedCount += 1;
+      continue;
+    }
+    seen.add(key);
+    uniqueNewNames.push(name);
+  }
+
+  if (uniqueNewNames.length > 0) {
+    await prisma.$transaction(
+      uniqueNewNames.map((name) =>
+        prisma.customer.create({
+          data: {
+            name,
+            phone: null,
+            total_debt: 0,
+            monthly_installment: 0,
+            ledger_page: null,
+            ledger_type: "الجديد",
+          },
+        }),
+      ),
+    );
+  }
+
+  res.json({
+    createdCount: uniqueNewNames.length,
+    skippedCount,
+    totalProcessed: cleanedNames.length,
+  });
+});
+
 router.put("/:id", authMiddleware, requirePermission("customers.manage"), async (req, res) => {
   const customerId = parseInt(req.params.id, 10);
   if (isNaN(customerId))

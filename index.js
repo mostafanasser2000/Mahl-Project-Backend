@@ -33,8 +33,16 @@ try {
 }
 app.use('/uploads', express.static(uploadsDir));
 
+const frontendDistDir = path.join(__dirname, '..', 'frontend', 'dist');
+const serveFrontend =
+  process.env.SERVE_FRONTEND === 'true' && fs.existsSync(frontendDistDir);
+
 // API Health Check Endpoints for Render monitoring
-app.get(['/', '/health', '/healthz', '/api/health'], (req, res) => {
+const healthEndpoints = serveFrontend
+  ? ['/health', '/healthz', '/api/health']
+  : ['/', '/health', '/healthz', '/api/health'];
+
+app.get(healthEndpoints, (req, res) => {
   res.status(200).json({ status: 'healthy', service: 'LedgerBook API', timestamp: new Date().toISOString() });
 });
 
@@ -50,6 +58,16 @@ app.use('/api/reports', reportsRoutes);
 app.use('/api/installment-configs', installmentConfigsRoutes);
 app.use('/api/revenue', revenueRoutes);
 app.use('/api/system', systemRoutes);
+
+if (serveFrontend) {
+  app.use(express.static(frontendDistDir));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
+      return next();
+    }
+    res.sendFile(path.join(frontendDistDir, 'index.html'));
+  });
+}
 
 const PORT = process.env.PORT || 3001;
 app.listen(PORT, () => {
