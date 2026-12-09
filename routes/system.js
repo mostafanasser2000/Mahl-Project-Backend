@@ -147,6 +147,12 @@ router.get('/updates/check', async (req, res) => {
  */
 router.post('/updates/apply', async (req, res) => {
   try {
+    const status = await updateService.checkForUpdates();
+    if (!status.updateAvailable) {
+      return res.status(400).json({
+        message: 'لا توجد تحديثات متاحة حالياً في الواجهة الأمامية أو الخلفية',
+      });
+    }
     const result = await updateService.applyUpdates();
     res.json(result);
   } catch (err) {
