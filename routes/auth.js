@@ -6,6 +6,33 @@ const { authMiddleware, JWT_SECRET } = require("../middleware/auth");
 
 const router = express.Router();
 
+router.get("/users", async (req, res) => {
+  try {
+    const users = await prisma.user.findMany({
+      where: { is_active: true },
+      orderBy: [{ role: "asc" }, { created_at: "asc" }],
+      select: {
+        id: true,
+        username: true,
+        full_name: true,
+        role: true,
+      },
+    });
+
+    res.json(
+      users.map((u) => ({
+        id: u.id,
+        username: u.username,
+        fullName: u.full_name || u.username,
+        role: u.role,
+      })),
+    );
+  } catch (err) {
+    console.error("Error in /auth/users:", err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
 router.post("/login", async (req, res) => {
   const { username, password } = req.body;
   if (!username || !password)
@@ -17,6 +44,11 @@ router.post("/login", async (req, res) => {
       return res
         .status(401)
         .json({ message: "اسم المستخدم أو كلمة المرور غير صحيحة" });
+
+    if (!user.is_active)
+      return res
+        .status(403)
+        .json({ message: "هذا الحساب معطل، يرجى التواصل مع المدير" });
 
     const valid = await bcrypt.compare(password, user.password_hash);
     if (!valid)
@@ -60,6 +92,7 @@ router.get("/me", authMiddleware, async (req, res) => {
     where: { id: parseInt(req.user.id, 10) },
   });
   if (!user) return res.status(404).json({ message: "User not found" });
+  if (!user.is_active) return res.status(403).json({ message: "Account disabled" });
 
   let permissions = [];
   if (user.permissions) {
