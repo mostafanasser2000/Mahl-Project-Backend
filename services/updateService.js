@@ -1,4 +1,5 @@
 const { exec } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 const util = require('util');
 const syncService = require('./syncService');
@@ -92,32 +93,67 @@ class UpdateService {
     // 0. Safety backup before updating
     try {
       const backup = await syncService.backupLocalDatabase('pre-update');
-      logs.push(`[0/5] ✓ تم أخذ نسخة احتياطية أمان: ${backup.filename}`);
+      logs.push(`[0/6] ✓ تم أخذ نسخة احتياطية أمان: ${backup.filename}`);
     } catch (e) {
-      logs.push(`[0/5] تحذير: تعذر أخذ نسخة احتياطية قبل التحديث: ${e.message}`);
+      logs.push(`[0/6] تحذير: تعذر أخذ نسخة احتياطية قبل التحديث: ${e.message}`);
     }
 
     // 1. Pull backend
     const backendBranch = await this.getBranch(backendDir);
-    logs.push(`[1/5] سحب تحديثات الخادم الخلفي (Backend - ${backendBranch})...`);
+    logs.push(`[1/6] سحب تحديثات الخادم الخلفي (Backend - ${backendBranch})...`);
     const backendPull = await this.runGit(`git pull origin ${backendBranch}`, backendDir);
     logs.push(backendPull.stdout || backendPull.stderr || backendPull.error);
 
     // 2. Pull frontend
     const frontendBranch = await this.getBranch(frontendDir);
-    logs.push(`[2/5] سحب تحديثات الواجهة الأمامية (Frontend - ${frontendBranch})...`);
+    logs.push(`[2/6] سحب تحديثات الواجهة الأمامية (Frontend - ${frontendBranch})...`);
     const frontendPull = await this.runGit(`git pull origin ${frontendBranch}`, frontendDir);
     logs.push(frontendPull.stdout || frontendPull.stderr || frontendPull.error);
 
     // 3. Install any new dependencies
-    logs.push('[3/5] التحقق من المكتبات والحزم الجديدة...');
+    logs.push('[3/6] التحقق من المكتبات والحزم الجديدة...');
     const backendNpm = await this.runGit('npm install', backendDir, 120000);
     if (!backendNpm.success) logs.push(`Backend npm install: ${backendNpm.stderr || backendNpm.error}`);
     const frontendNpm = await this.runGit('npm install', frontendDir, 120000);
     if (!frontendNpm.success) logs.push(`Frontend npm install: ${frontendNpm.stderr || frontendNpm.error}`);
 
-    // 4. Update SQLite schema & Prisma client
-    logs.push('[4/5] تحديث قاعدة البيانات المحلية SQLite...');
+    // 4. Rebuild frontend dist if needed
+    logs.push('[4/6] التحقق من بناء الواجهة الأمامية (Frontend Build)...');
+    const distIndexPath = path.join(frontendDir, 'dist', 'index.html');
+    const builtCommitPath = path.join(frontendDir, 'dist', '.built-commit');
+    const headRes = await this.runGit('git rev-parse HEAD', frontendDir);
+    const currentFrontendCommit = headRes.success ? headRes.stdout : '';
+    const builtCommit = fs.existsSync(builtCommitPath)
+      ? fs.readFileSync(builtCommitPath, 'utf8').trim()
+      : '';
+
+    const needsFrontendBuild =
+      !fs.existsSync(distIndexPath) ||
+      (currentFrontendCommit && builtCommit !== currentFrontendCommit);
+
+    if (needsFrontendBuild) {
+      try {
+        await execAsync('npm run build', {
+          cwd: frontendDir,
+          timeout: 180000,
+          env: {
+            ...process.env,
+            NODE_OPTIONS: process.env.NODE_OPTIONS || '--max-old-space-size=1024',
+          },
+        });
+        if (currentFrontendCommit) {
+          fs.writeFileSync(builtCommitPath, `${currentFrontendCommit}\n`, 'utf8');
+        }
+        logs.push('✓ تم إعادة بناء الواجهة الأمامية بنجاح.');
+      } catch (buildErr) {
+        logs.push(`تحذير: فشل بناء الواجهة الأمامية: ${buildErr.message}`);
+      }
+    } else {
+      logs.push('✓ الواجهة الأمامية محدثة بالفعل.');
+    }
+
+    // 5. Update SQLite schema & Prisma client
+    logs.push('[5/6] تحديث قاعدة البيانات المحلية SQLite...');
     await this.runGit('npx prisma generate --schema=prisma/schema.sqlite.prisma', backendDir, 60000);
     const prismaPush = await this.runGit(
       'DATABASE_URL="file:./data/ledger.db" npx prisma db push --schema=prisma/schema.sqlite.prisma',
@@ -126,7 +162,7 @@ class UpdateService {
     );
     logs.push(prismaPush.stdout || prismaPush.stderr || prismaPush.error);
 
-    logs.push('[5/5] اكتمال التحديث بنجاح! يرجى إعادة تشغيل التطبيق أو تحديث الصفحة.');
+    logs.push('[6/6] اكتمال التحديث بنجاح! يرجى إعادة تشغيل التطبيق أو تحديث الصفحة.');
 
     return {
       success: true,
